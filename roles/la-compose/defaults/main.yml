@@ -885,17 +885,34 @@ ala_upstream_fallbacks:
 # GeoServer image
 # ============================================
 # One version knob for VM and docker deployments: ala-install's geoserver_version (the
-# inventory value when set, else the ala-install geoserver role default). kartoza tags
-# follow GeoServer releases. geoserver_image_tag is still honoured as an explicit
-# override. No hardcoded fallback: a GeoServer data dir cannot be downgraded, so a
+# inventory value when set, else the ala-install geoserver role default). The official
+# OSGeo image tags follow GeoServer releases. geoserver_image_tag is still honoured as an
+# explicit override. No hardcoded fallback: a GeoServer data dir cannot be downgraded, so a
 # missing ala-install checkout must fail the render, not silently pick an old image.
 la_compose_ala_install_dir: "{{ playbook_dir }}/../ala-install"
 la_compose_geoserver_role_defaults: "{{ lookup('file', la_compose_ala_install_dir ~ '/ansible/roles/geoserver/defaults/main.yml') | from_yaml }}"
 geoserver_image_tag: "{{ geoserver_version | default(la_compose_geoserver_role_defaults.geoserver_version) }}"
-# Same plugins as the VM WAR install (ala-install geoserver_extension_urls: pyramid and
-# vectortiles), as kartoza STABLE_EXTENSIONS names ("<name>-plugin", fetched at container
-# start). Without them a data dir from a VM loses its vector-tile GWC formats.
-geoserver_stable_extensions: "{{ geoserver_extension_urls | default(la_compose_geoserver_role_defaults.geoserver_extension_urls) | map('regex_replace', '^.*-([a-z0-9]+-plugin)\\.zip$', '\\1') | select('match', '^[a-z0-9]+-plugin$') | join(',') }}"
+# The image: the official one (docker.osgeo.org/geoserver), or, for the versions la-docker-images
+# builds, its derived livingatlases/geoserver:<version>-brotli (the same image plus the distro's
+# security updates: the official 2.28.6 ships a libbrotli1 below the noble fix, CVE-2026-111497).
+# kartoza images no longer fit: the environment in services/geoserver.yml is the official
+# image's. geoserver_image overrides the whole reference.
+geoserver_derived_versions: ["2.28.6"]
+geoserver_image: "{{ ('livingatlases/geoserver:' ~ geoserver_image_tag ~ '-brotli') if geoserver_image_tag in geoserver_derived_versions else ('docker.osgeo.org/geoserver:' ~ geoserver_image_tag) }}"
+# Extensions: the VM WAR install's (ala-install geoserver_extension_urls: pyramid and
+# vectortiles; without them a data dir from a VM loses its vector-tile GWC formats) plus
+# control-flow, which kartoza bundled and the official image does not: without it the
+# geoserver_controlflow limits (controlflow.properties) are silently ignored. Bare names, as the
+# official image's STABLE_EXTENSIONS takes them. kartoza also bundled wps, csw, inspire, monitor,
+# gdal and libjpeg-turbo; nothing in the spatial stack uses them (GeoTIFF is core), so they go.
+geoserver_extra_extensions: [control-flow]
+geoserver_stable_extensions: "{{ ((geoserver_extension_urls | default(la_compose_geoserver_role_defaults.geoserver_extension_urls) | map('regex_replace', '^.*/geoserver-[^/-]+-([a-z0-9-]+)-plugin\\.zip$', '\\1') | select('match', '^[a-z0-9-]+$') | list) + geoserver_extra_extensions) | unique | join(',') }}"
+# The zips are downloaded once per release on the host and mounted read-only as the image's
+# ADDITIONAL_LIBS_DIR (INSTALL_EXTENSIONS=false): no SourceForge download on every container
+# start, and no start that comes up silently without them.
+geoserver_extensions_base_url: "https://downloads.sourceforge.net/project/geoserver/GeoServer"
+geoserver_release: "{{ geoserver_image_tag | regex_replace('-.*$', '') }}"
+geoserver_extensions_dir: "{{ data_dir }}/geoserver-extensions/{{ geoserver_release }}"
 
 # GeoServer CVE-2026-129243 chain (2026-11-23; fixed in 2.28.6 / 3.0.2): on /geoserver nginx lets
 # through only GET to the bare OGC endpoints with the operations below, plus the admin UI, REST and

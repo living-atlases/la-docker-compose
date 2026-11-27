@@ -12,7 +12,7 @@
 #  - Self-contained: assets (SLDs, marker.png, scale.xml, featuretype XMLs) are staged on the host
 #    and docker-cp'd into {{ '${DIR}' }}, so the container needs no outbound internet.
 #
-# The admin password is already set by the kartoza image (GEOSERVER_ADMIN_PASSWORD), so unlike the
+# The admin password is already set by the image at start (GEOSERVER_ADMIN_PASSWORD), so unlike the
 # upstream script we do NOT change it here — we just authenticate with it.
 set -u
 

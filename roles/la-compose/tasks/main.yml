@@ -332,7 +332,7 @@
         - { svc: 'spatial',              path: "{{ data_dir }}/spatial-hub/config" }
         - { svc: 'spatial_service',      path: "{{ data_dir }}/spatial-service/config" }
         # geoserver shares geoserver_data_dir + spatial-data with spatial-service (uid 1000 writes
-        # layer files there); chown so the ALA app can write. kartoza geoserver runs as root.
+        # layer files there); chown so the ALA app can write. The geoserver image runs as root.
         - { svc: 'geoserver',            path: "{{ data_dir }}/geoserver_data_dir" }
         - { svc: 'geoserver',            path: "{{ data_dir }}/spatial-data" }
         # geonetwork catalogue data dir (the postgres image runs as root, chown is harmless).

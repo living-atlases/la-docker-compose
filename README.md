@@ -279,8 +279,10 @@ Each ALA service image resolves to `{{ registry }}/{{ image }}:{{ tag }}`.
   for a single service (falls back to `docker_registry`). The variable name uses
   the service's version-variable prefix, e.g. `collectory_registry`,
   `biocache_hub_registry`, `cas_registry`. Third-party images expose
-  `geoserver_registry` (default `kartoza`) and `geonetwork_registry` (default
-  Docker Hub).
+  `geonetwork_registry` (default Docker Hub) and `geoserver_image` (the whole
+  reference: the official `docker.osgeo.org/geoserver:<geoserver_version>`, or
+  `livingatlases/geoserver:<version>-brotli` for the versions listed in
+  `geoserver_derived_versions`).
 - **Tag / version**: `<service>_version` (or `<service>_image_tag` /
   `<service>_docker_tag` for some), set in inventory / `*-local-extras.ini`, or
   one-off via `-e cas_version=6.6.0`.

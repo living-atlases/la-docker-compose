@@ -29,7 +29,7 @@
   when: geoserver_health.stdout == "healthy"
   block:
 
-    # GeoServer control-flow (the plugin ships in the kartoza image): concurrency limits per
+    # GeoServer control-flow (the plugin comes from geoserver_extra_extensions): concurrency limits per
     # request type / user / IP, e.g. for a workshop (a whole room behind one NAT IP):
     #   geoserver_controlflow = {"timeout": 60, "ows.global": 100, "ows.wms.getmap": 16, "user": 6, "ip": 40}
     # GeoServer re-reads the file when it changes, no restart needed. Unset: the data dir's own

@@ -2376,7 +2376,7 @@
     - nginx_vhost
     - docker-compose
 
-# geoserver / geonetwork are UPSTREAM images (kartoza/geoserver, geonetwork:*-postgres), not ALA
+# geoserver / geonetwork are UPSTREAM images (OSGeo geoserver, geonetwork:*-postgres), not ALA
 # builds, so their ala-install roles (tomcat WAR installers) don't apply. We only need their nginx
 # vhost: call nginx_vhost directly and proxy /geoserver|/geonetwork to the container by name.
 # geoserver_*/geonetwork_* vars live in [spatial:vars] -> already loaded as facts by the
@@ -2410,6 +2410,37 @@
     - geoserver
     - config
     - nginx_vhost
+    - docker-compose
+
+# GeoServer extensions (geoserver_stable_extensions), downloaded once per release into the host
+# dir that services/geoserver.yml mounts as the image's ADDITIONAL_LIBS_DIR. A missing zip fails
+# here, not as a GeoServer that starts without control-flow or vector tiles.
+- name: Ensure the GeoServer extensions dir exists
+  ansible.builtin.file:
+    path: "{{ geoserver_extensions_dir }}"
+    state: directory
+    mode: '0755'
+  become: true
+  when: "'geoserver' in services_enabled"
+  tags:
+    - geoserver
+    - docker-compose
+
+- name: Download the GeoServer extensions for {{ geoserver_release }}
+  ansible.builtin.get_url:
+    url: "{{ geoserver_extensions_base_url }}/{{ geoserver_release }}/extensions/geoserver-{{ geoserver_release }}-{{ item }}-plugin.zip"
+    dest: "{{ geoserver_extensions_dir }}/geoserver-{{ geoserver_release }}-{{ item }}-plugin.zip"
+    mode: '0644'
+    timeout: 120
+  become: true
+  loop: "{{ geoserver_stable_extensions.split(',') | select | list }}"
+  register: geoserver_extension_download
+  retries: 3
+  delay: 10
+  until: geoserver_extension_download is succeeded
+  when: "'geoserver' in services_enabled"
+  tags:
+    - geoserver
     - docker-compose
 
 # The maps behind the /geoserver location's block_if (see nginx-geoserver-cve.conf.j2). conf.d is

@@ -1,10 +1,11 @@
-# Geoserver - WMS/WFS layer server for the spatial stack (upstream kartoza image, NOT an ALA build).
+# Geoserver - WMS/WFS layer server for the spatial stack (the official OSGeo image or its
+# livingatlases -brotli derivative, NOT an ALA build; see geoserver_image in the role defaults).
 # Shares geoserver_data_dir + spatial-data with spatial-service so layers written by the service
 # are served without re-upload (mirrors the ALA/vlaams setup). Layer/store config lives inside the
 # data dir (set up at ingestion time) — no DB env needed here; PostGIS stores are configured in-dir.
 services:
   geoserver:
-    image: {% set svc_reg = geoserver_registry | default('kartoza') %}{{ svc_reg }}/geoserver:{{ geoserver_image_tag }}
+    image: {{ geoserver_image }}
     container_name: {{ geoserver_docker_host | default('la_geoserver') }}
     profiles: [app-core, full]
     extra_hosts: {{ docker_extra_hosts_dict | default({}) | to_json }}
@@ -12,6 +13,9 @@ services:
       - {{ data_dir }}/geoserver_data_dir:/data/geoserver_data_dir
       # Static layer files produced by spatial-service; geoserver only reads them.
       - {{ data_dir }}/spatial-data:/data/spatial-data:ro
+      # Extension zips staged on the host (generate-compose.yml); the start script unzips the
+      # STABLE_EXTENSIONS ones into WEB-INF/lib.
+      - {{ geoserver_extensions_dir }}:/opt/additional_libs:ro
     restart: unless-stopped
     # java runs as PID 1 and never reaps: a healthcheck killed at its timeout leaves its curl/grep
     # as zombies (18 on gbif-es-docker-cluster-2023-2, Naemon SYSTEM_ZOMBIES critical). tini reaps them.
@@ -23,11 +27,15 @@ services:
       # Memory is set inline (geoserver is not an ALA java -jar app, no <SVC>_JAVA_OPTS autogen).
       # -Xss2m, not 256k: with a real data dir (gbif-es, 38 layers) a WMS GetCapabilities
       # overflows a 256k thread stack and the JVM dies with SIGSEGV (exit 139, no hs_err),
-      # restarting the container on every request.
-      JAVA_OPTS: "{{ geoserver_java_opts | default('-Xmx1g -Xms128m -Xss2m') }}"
+      # restarting the container on every request. EXTRA_JAVA_OPTS, not JAVA_OPTS: the image's
+      # CATALINA_OPTS starts with it and comes after JAVA_OPTS, so its default -Xmx1g would win.
+      EXTRA_JAVA_OPTS: "{{ geoserver_java_opts | default('-Xmx1g -Xms128m -Xss2m') }}"
 {% if java4shell_mitigation | default(true) | bool %}
       JAVA_TOOL_OPTIONS: "{{ java4shell_tool_options | default('-XX:-UseBASE64Intrinsics') }}"
 {% endif %}
+      # The image rewrites users.xml and roles.xml from the war's defaults on every start with
+      # these: the admin password always matches the inventory (rotating it is a redeploy), and
+      # any other user or role made in the UI is lost on restart.
       GEOSERVER_ADMIN_USER: "{{ geoserver_username | default('admin') }}"
       GEOSERVER_ADMIN_PASSWORD: "{{ geoserver_password | default('geoserver') }}"
       GEOSERVER_DATA_DIR: /data/geoserver_data_dir
@@ -36,16 +44,11 @@ services:
       FOOTPRINTS_DATA_DIR: /data/geoserver_data_dir/footprints_dir
       # CSRF whitelist so the spatial vhost host can POST to geoserver (ALA sets this).
       GEOSERVER_CSRF_WHITELIST: "{{ geoserver_hostname | default('localhost') }}"
-      GEOSERVER_LOG_PROFILE: PRODUCTION_LOGGING
-      RELINQUISH_LOG4J_CONTROL: "true"
-      # kartoza populates the (mounted) data dir as root but drops tomcat to geoserveruser
-      # (uid 1000), which then can't write the root-owned GeoWebCache config -> the /geoserver
-      # context fails to start (java.io.IOException: Permission denied) and only ROOT/ serves,
-      # so /geoserver/web/ is 404 forever. Run tomcat as root so it can write its own data dir.
-      RUN_AS_ROOT: "true"
-{% if geoserver_stable_extensions %}
+      # Tomcat runs as root, the image's default (no RUN_UNPRIVILEGED): the data dir is shared with
+      # spatial-service (uid 1000) and holds root-owned files from earlier kartoza runs.
+      # Extensions come from the staged zips above, never downloaded at start.
+      INSTALL_EXTENSIONS: "false"
       STABLE_EXTENSIONS: "{{ geoserver_stable_extensions }}"
-{% endif %}
     networks:
       default: {}
       {{ docker_network | default('internal') }}:
