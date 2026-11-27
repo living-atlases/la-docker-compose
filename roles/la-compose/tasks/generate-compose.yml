@@ -2443,6 +2443,21 @@
     - geoserver
     - docker-compose
 
+# SourceForge can answer a mirror error page with 200: get_url would keep it as the .zip, and the
+# image's start script would skip that extension without a word. Remove a broken zip and fail, so
+# the next run downloads it again.
+- name: Check the GeoServer extension zips are valid archives
+  ansible.builtin.shell: |
+    f="{{ geoserver_extensions_dir }}/geoserver-{{ geoserver_release }}-{{ item }}-plugin.zip"
+    unzip -tq "$f" >/dev/null 2>&1 || python3 -c 'import sys, zipfile; sys.exit(zipfile.ZipFile(sys.argv[1]).testzip() is not None)' "$f" 2>/dev/null || { rm -f "$f"; echo "$f is not a valid zip" >&2; exit 1; }
+  become: true
+  changed_when: false
+  loop: "{{ geoserver_stable_extensions.split(',') | select | list }}"
+  when: "'geoserver' in services_enabled"
+  tags:
+    - geoserver
+    - docker-compose
+
 # The maps behind the /geoserver location's block_if (see nginx-geoserver-cve.conf.j2). conf.d is
 # ours (see metrics.conf), so the drop-in survives the next nginx_vhost run.
 - name: Ensure nginx refuses the GeoServer CVE-2026-129243 chain
