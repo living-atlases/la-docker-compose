@@ -15,10 +15,14 @@ import { apiOk, pageRenders, skipIfMissing } from "../../support/checks";
 type ExploreEntry = { name: string; commonName: string; guid: string };
 type Probe = { lat: number; lon: number; guid: string; vernacular: string };
 
+// spatiallyValid:true because the hub page filters on it and the web service does not: a
+// record with bad coordinates (one of the CI's birds sits in the Atlantic) is listed by
+// explore/group and never by the page, which then shows "[no species found]" (#550).
 const probeUrl = () =>
   serviceUrl(
     "recordsWs",
-    "/occurrences/search?q=*:*&fq=vernacularName:*&fq=decimalLatitude:*&pageSize=1"
+    "/occurrences/search?q=*:*&fq=vernacularName:*&fq=decimalLatitude:*" +
+      "&fq=spatiallyValid:true&pageSize=1"
   );
 
 const exploreUrl = (p: Probe, radius: number | string) =>
