@@ -1147,6 +1147,10 @@ EOF
                     # them and no backup ever saw them. Static, ~1s.
                     VENV_MOLECULE="$VENV_MOL" bash scripts/test-doi-file-store.sh
 
+                    # The cached ingest dataset belongs to one URL: a changed dataset must not
+                    # reuse the archive of the old one (TASK-122). Offline, ~1s.
+                    bash scripts/test-fetch-medium-dwca.sh
+
                     # The healthcheck binary probe caches passes by image ID (2.4-3.9 min of
                     # container starts per run in #430/#431). Shimmed docker, ~2s.
                     bash scripts/test-healthcheck-probe-cache.sh

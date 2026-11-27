@@ -40,6 +40,13 @@
     },
     {
       "match": [
+        "scripts/fetch-medium-dwca.sh",
+        "scripts/test-fetch-medium-dwca.sh"
+      ],
+      "run": "bash scripts/test-fetch-medium-dwca.sh"
+    },
+    {
+      "match": [
         "ala-install/ansible/roles/bie-hub/templates/bie-hub-config.yml.j2",
         "scripts/test-bie-hub-container-paths.sh"
       ],

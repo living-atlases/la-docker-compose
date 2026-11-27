@@ -13,12 +13,19 @@
 # can do: ZIP=$(scripts/fetch-medium-dwca.sh)
 set -euo pipefail
 
-# EEZA (CSIC) bird collection, ~2,072 occurrences: small enough for CI, big enough to be
-# real. Override to point at any DwCA. Resolved via the GBIF registry, so it tracks the
-# publisher's current archive rather than a snapshot that goes stale.
-DWCA_URL="${MEDIUM_DWCA_URL:-https://ipt.gbif.es/archive.do?r=eeza-aves}"
+# BioBlitz Barcelona 2010-14, ~2,099 occurrences across 6 kingdoms and ~44 classes (plants,
+# insects, birds, fungi, arachnids, molluscs...): small enough for CI, big enough to be real.
+# Many taxa on purpose. The legacy dashboard (2.6) renders 7 rows of the species_group facet
+# without checking how many there are, so an index with records in fewer than 7 groups
+# answers 500 on / (TASK-122: the EEZA bird collection used before gave Animals + Birds only).
+# It also gives the species-groups checks more than one class to keep apart. Override to
+# point at any DwCA, keeping that in mind. The IPT serves the publisher's current archive,
+# not a snapshot that goes stale.
+DWCA_URL="${MEDIUM_DWCA_URL:-https://ipt.gbif.es/archive.do?r=bioblitz_bcn}"
 CACHE_DIR="${MEDIUM_DWCA_CACHE:-/tmp/la-e2e-fixtures}"
-OUT="${CACHE_DIR}/medium-dwca.zip"
+# One cache file per URL: a cached archive of another dataset must not be reused when the
+# URL changes, and it would still validate.
+OUT="${CACHE_DIR}/medium-dwca-$(printf '%s' "$DWCA_URL" | sha1sum | cut -c1-12).zip"
 MIN_RECORDS="${MEDIUM_DWCA_MIN_RECORDS:-500}"
 
 say() { printf '[fetch-dwca] %s\n' "$*" >&2; }
