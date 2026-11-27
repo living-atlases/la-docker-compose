@@ -1,42 +1,56 @@
 # {{ ansible_managed | default('Managed by la-docker-compose') }}
+{% set ctx = geoserver_context_path | default('/geoserver') %}
+{% set ws = geoserver_nginx_cve_workspaces | map('regex_escape') | join('|') %}
 # GeoServer before 2.28.6 / 3.0.2 (CVE-2026-129243, -120705, -129244, -129245, 2026-11-23):
 # anonymous stored-query creation and XML inclusion read local files, the remember-me key among
 # them. Seen in the wild against Living Atlas portals on 2026-11-25. Until the image carries the
-# fix, nginx refuses the request shapes the chain needs; no public client of a portal uses them.
+# fix, nginx lets through only what a portal's public clients send, and refuses the rest: the
+# rules fail closed, because GeoServer decodes and normalises what nginx compares raw (encoded
+# argument names and values, ;params, /<request> after the service, repeated arguments).
 # The /geoserver location refuses the request when $gs_cve_block is 1 (block_if in nginx_vhost).
 # Off with geoserver_nginx_cve_block: false once geoserver_version is 2.28.6 / 3.0.2 or later.
 
-# POST to the OGC endpoints: the chain sends CreateStoredQuery and GetFeature as XML bodies,
-# which nginx cannot read. GET keyword requests keep working; the admin UI and REST are untouched.
-map "$request_method:$uri" $gs_cve_post {
-    default 0;
-    "~*^POST:{{ geoserver_context_path | default('/geoserver') }}/(.+/)?(wfs|ows|wcs|wps)/?$" 1;
-}
-
-# Stored queries (Create/Drop/Describe/ListStoredQueries) and the built-in GetFeatureById.
-map $arg_request $gs_cve_req {
-    default 0;
-    "~*storedquer" 1;
-}
-map $arg_storedquery_id $gs_cve_sqid {
-    default 0;
-    "~." 1;
-}
-
-# A service name with a prefix (x/WFS) slips past the service security rules.
-map $arg_service $gs_cve_svc {
-    default 0;
-    "~(/|%2[fF]|%5[cC])" 1;
-}
-map $uri $gs_cve_prefix {
-    default 0;
-{% if geoserver_nginx_cve_workspaces | length > 0 %}
-    "~*^{{ geoserver_context_path | default('/geoserver') }}/({{ geoserver_nginx_cve_workspaces | map('regex_escape') | join('|') }})/(wfs|ows|wcs|wps|wms)/?$" 0;
-{% endif %}
-    "~*^{{ geoserver_context_path | default('/geoserver') }}/[^/]+/(wfs|ows|wcs|wps|wms)/?$" 1;
-}
-
-map "$gs_cve_post$gs_cve_req$gs_cve_sqid$gs_cve_svc$gs_cve_prefix" $gs_cve_block {
+# Methods other than GET/HEAD/OPTIONS only for the admin UI, REST and login, which need a user.
+# The chain sends CreateStoredQuery and GetFeature as XML bodies, which nginx cannot read.
+map "$request_method:$uri" $gs_cve_method {
+    "~^(GET|HEAD|OPTIONS):" 0;
+    "~^[A-Z]+:{{ ctx }}/(web(/|$)|rest([/.;]|$)|gwc/rest([/.;]|$)|j_spring_security_(check|logout)/?$)" 0;
     default 1;
+}
+
+# Only the operations a portal uses; stored queries and anything unknown are refused.
+map $arg_request $gs_cve_req {
+    "" 0;
+    "~*^({{ geoserver_nginx_cve_requests | join('|') }})$" 0;
+    default 1;
+}
+map $arg_service $gs_cve_svc {
+    "" 0;
+    "~*^(WMS|WFS|WCS|WMTS)$" 0;
+    default 1;
+}
+
+# Argument names nginx cannot read as GeoServer does: percent-encoded names, the stored-query
+# id (GetFeatureById), and request/service given twice.
+map $args $gs_cve_args {
+    "~(^|&)[^=&]*%" 1;
+    "~*(^|&)storedquery" 1;
+    "~*(^|&)request=.*&request=" 1;
+    "~*(^|&)service=.*&service=" 1;
+    default 0;
+}
+
+# OGC endpoints: the bare service, globally or in a workspace. A prefix that is not a workspace
+# (x/WFS) slips past the service rules, and a path after the service names the operation.
+map $uri $gs_cve_path {
+    "~*^{{ ctx }}/({{ ws }}/)?(wfs|ows|wcs|wms|wmts)(;[^/]*)?/?$" 0;
+    "~*^{{ ctx }}/({{ ws }}/)?wms/(reflect|kml|animate)/?$" 0;
+    "~*^{{ ctx }}/(gwc|schemas|www|web|rest|openlayers3?|styles)/" 0;
+    "~*^{{ ctx }}/([^/]+/)?(wfs|ows|wcs|wps|wms|wmts)([/;]|$)" 1;
+    default 0;
+}
+
+map "$gs_cve_method$gs_cve_req$gs_cve_svc$gs_cve_args$gs_cve_path" $gs_cve_block {
     "00000" 0;
+    default 1;
 }
