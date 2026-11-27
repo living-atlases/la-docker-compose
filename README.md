@@ -540,6 +540,21 @@ cd /data/docker-compose && docker compose up -d --no-deps biocache-hub
 | `docker_autoheal_grace` / `docker_autoheal_max_per_hour` | `600` / `3` | seconds between restarts of a container / restarts an hour |
 | `docker_autoheal_probes` | `[]` | extra `"container url"` checks: a healthy container whose URL answers 5xx three times in a row is restarted too |
 
+### A JVM that runs out of memory
+
+When a Java service hits an `OutOfMemoryError` inside a request thread, the JVM usually catches it there and keeps running. The process is still alive and the port still accepts connections, but nothing answers: nginx returns 504 after its read timeout. Docker's restart policy never fires, and neither does systemd's `Restart=on-failure` on a VM, because nothing has failed. A check on the port or on the process stays green the whole time. Only a check that reads the response (a healthcheck with a timeout, a Gatus condition on the body) sees it.
+
+So every application JVM of the stack runs with `-XX:+ExitOnOutOfMemoryError` (`jvm_exit_on_oom`, on by default): the first OOM ends the process, and `restart: unless-stopped` brings it back within seconds. autoheal alone would also get there, but only once the healthcheck has failed several times, and no more than `docker_autoheal_max_per_hour` times an hour. Elasticsearch, Solr and Cassandra keep their own settings.
+
+To find out what filled the heap, set `jvm_heap_dump_on_oom: true`. Each dump is about the size of the service's `-Xmx`, and goes to `jvm_heap_dump_path` (by default `/data/<artifact>` inside the container). The JVM does not overwrite an earlier dump, so delete it once you have read it.
+
+On a portal deployed on VMs, the same flag belongs in the service's `JAVA_OPTS`. In production (`la_env=production`) a redeploy writes the new `.env` but does not recreate running containers, so each service picks the flag up the next time it is recreated.
+
+| Variable | Default | |
+| --- | --- | --- |
+| `jvm_exit_on_oom` | `true` | `-XX:+ExitOnOutOfMemoryError` in every `<SERVICE>_JAVA_OPTS`; one service can opt out with `<service>_extra_java_opts: "-XX:-ExitOnOutOfMemoryError"` |
+| `jvm_heap_dump_on_oom` / `jvm_heap_dump_path` | `false` / `""` (`/data/<artifact>`) | heap dump before exiting, and where to write it |
+
 ## Running more than one replica of a stateless service (availability, not throughput)
 
 Every service runs a single container, so restarting any of them cuts its traffic and a crash

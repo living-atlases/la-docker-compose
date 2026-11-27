@@ -330,6 +330,42 @@ if "-Xmx4g -Xms2g" not in portal:
 if any(k.startswith("REGIONS") for k in hub_lines):
     failures.append("hub heap: a heap for a service the host has no JAVA_OPTS for (regions) produced a line")
 
+# Out-of-memory handling (defaults/main.yml, jvm_exit_on_oom). By default every line exits
+# on OOM and none dumps the heap; the flags lead the tail, so a per-service
+# <service>_extra_java_opts (last) can turn them back off.
+for key, case in CASES.items():
+    prefix = case["prefix"] + "_JAVA_OPTS"
+    require(prefix, " -XX:+ExitOnOutOfMemoryError", "a JVM that survives an OOM serves nothing and never restarts")
+    reject(prefix, "HeapDumpOnOutOfMemoryError", "heap dumps are opt-in (jvm_heap_dump_on_oom)")
+    value = lines.get(prefix, "")
+    if case.get("extra_java_opts") and value.find("ExitOnOutOfMemoryError") > value.find(case["extra_java_opts"]):
+        failures.append(f"{prefix}: ExitOnOutOfMemoryError must come before {key}_extra_java_opts so it can be overridden")
+
+
+def render_one(key, extra_vars):
+    case = CASES[key]
+    out = env.get_template("docker-compose.env.j2").render(
+        service_java_opts_dict={key: case["java_opts"]},
+        docker_services_desc={key: case["desc"]},
+        service_extra_params={},
+        vars={f"{key.replace('-', '_')}_version": case["version"], **extra_vars},
+    )
+    return next((l.split("=", 1)[1] for l in out.splitlines() if l.startswith(case["prefix"] + "_JAVA_OPTS=")), "")
+
+
+off = render_one("userdetails", {"jvm_exit_on_oom": False})
+if "ExitOnOutOfMemoryError" in off:
+    failures.append(f"oom: jvm_exit_on_oom=false still emits the flag\n      got: {off}")
+
+dump = render_one("ala_hub", {"jvm_heap_dump_on_oom": True})
+for flag in ("-XX:+ExitOnOutOfMemoryError", "-XX:+HeapDumpOnOutOfMemoryError", "-XX:HeapDumpPath=/data/ala-hub "):
+    if flag not in dump + " ":
+        failures.append(f"oom: jvm_heap_dump_on_oom=true is missing {flag.strip()} (default path is /data/<artifact>)\n      got: {dump}")
+
+dump_path = render_one("userdetails", {"jvm_heap_dump_on_oom": "true", "jvm_heap_dump_path": "/tmp/dumps"})
+if "-XX:HeapDumpPath=/tmp/dumps" not in dump_path:
+    failures.append(f"oom: jvm_heap_dump_path is not honoured\n      got: {dump_path}")
+
 if failures:
     print("❌ JAVA_OPTS env generation is incomplete:\n")
     for failure in failures:

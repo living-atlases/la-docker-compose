@@ -673,6 +673,26 @@ docker_recreate_drifted: "{{ (la_env | default('ci')) != 'production' }}"
 java4shell_mitigation: true
 java4shell_tool_options: "-XX:-UseBASE64Intrinsics"
 
+# An OutOfMemoryError caught inside a worker thread leaves the JVM running and the port open,
+# serving nothing: the process never exits, so `restart: unless-stopped` never fires, and only
+# a healthcheck that times out notices. la-autoheal restarts it, but at most
+# docker_autoheal_max_per_hour times an hour and once per docker_autoheal_grace, so something
+# that keeps exhausting the heap outlasts it. -XX:+ExitOnOutOfMemoryError ends the JVM on the
+# first OOM and Docker restarts it at once, with no cap. It goes in every application
+# <SERVICE>_JAVA_OPTS (docker-compose.env.j2), not in JAVA_TOOL_OPTIONS, so ES, Solr and
+# Cassandra keep their own handling. A service can opt out with
+# <service>_extra_java_opts: "-XX:-ExitOnOutOfMemoryError" (appended last, so it wins).
+# scripts/test-java-opts-env.sh checks both flags.
+jvm_exit_on_oom: true
+# A heap dump before that exit, to find out what filled the heap. Off by default: each dump is
+# about the size of -Xmx. It is written to jvm_heap_dump_path (default /data/<artifact>, the
+# service's data dir), which is on the host only for services that mount the whole dir and in
+# the container layer otherwise. The JVM names the file java_pid<pid>.hprof and does not
+# overwrite it; a container's JVM gets the same pid on every start, so it keeps its first dump
+# and skips the next ones. Delete it once read.
+jvm_heap_dump_on_oom: false
+jvm_heap_dump_path: ""
+
 # Dump MySQL/MongoDB/PostgreSQL (auth users, registry, metadata DBs) before the
 # deploy mutates anything — the container equivalent of ala-install's db-backup
 # role (mysqldump/pg_dump/mongodump invoked before each service role). Enabled
