@@ -465,6 +465,12 @@
         "scripts/test-branding-bs5-url.sh"
       ],
       "run": "VENV_MOLECULE=.venv-molecule bash scripts/test-branding-bs5-url.sh"
+    },
+    {
+      "match": [
+        "scripts/test-bie-index-arg-bounds.sh"
+      ],
+      "run": "bash scripts/test-bie-index-arg-bounds.sh"
     }
   ],
   "ignore": [
