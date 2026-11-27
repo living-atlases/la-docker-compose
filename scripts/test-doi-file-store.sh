@@ -43,7 +43,10 @@ if conf:
 e = jinja2.Environment(
     loader=jinja2.FileSystemLoader("roles/la-compose/templates/docker-compose/services"),
     trim_blocks=True)
-e.filters["to_json"] = Core().filters()["to_json"]
+# to_json and bool (java4shell_mitigation) from Ansible; not all of Core(): its `default`
+# breaks the template's `default('latest')` under plain Jinja2.
+for f in ("to_json", "bool"):
+    e.filters[f] = Core().filters()[f]
 data_dir = "/data/docker-compose"
 svc = yaml.safe_load(e.get_template("doi-service.yml.j2").render(
     data_dir=data_dir, docker_extra_hosts_dict={}, datastore_endpoints={},
