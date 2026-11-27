@@ -693,6 +693,20 @@ jvm_exit_on_oom: true
 jvm_heap_dump_on_oom: false
 jvm_heap_dump_path: ""
 
+# Page-size arguments of the species web service (bie-index), bounded at nginx on its /search
+# and catch-all locations: a value that is not a plain number below 10000 (start: below
+# 100000) is refused with 403. Bigger pages belong to its download endpoint. The ala-install
+# bie-index role passes this list to nginx_vhost's block_by_arguments (same format as
+# biocache_service_online_download_argument_blocking); [] turns it off. nginx matches the
+# argument name case-insensitively and the value as sent, still percent-encoded, which is why
+# the rule allows what is valid rather than refusing what is too big.
+# scripts/test-bie-index-arg-bounds.sh renders it into a real nginx and probes it.
+bie_index_argument_blocking:
+  - { field: "rows", comparison: "!~", value: "^[0-9]{0,4}$" }
+  - { field: "pagesize", comparison: "!~", value: "^[0-9]{0,4}$" }
+  - { field: "limit", comparison: "!~", value: "^[0-9]{0,4}$" }
+  - { field: "start", comparison: "!~", value: "^[0-9]{0,5}$" }
+
 # Dump MySQL/MongoDB/PostgreSQL (auth users, registry, metadata DBs) before the
 # deploy mutates anything — the container equivalent of ala-install's db-backup
 # role (mysqldump/pg_dump/mongodump invoked before each service role). Enabled

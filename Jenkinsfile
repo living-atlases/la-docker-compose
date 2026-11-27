@@ -1072,6 +1072,9 @@ EOF
                     # Renders the templates, ~1s.
                     VENV_MOLECULE="$VENV_MOL" bash scripts/test-java4shell-flag.sh
                     bash scripts/test-nginx-h2-cve.sh
+                    # bie_index_argument_blocking, rendered through nginx_vhost into a real
+                    # nginx and probed: small pages pass, anything else is a 403. ~5s.
+                    bash scripts/test-bie-index-arg-bounds.sh
 
                     # The per-host -Xmx budget: the template's arithmetic, and the tasks that
                     # render and parse it run through ansible-playbook -- on this venv's
