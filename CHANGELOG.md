@@ -10,9 +10,132 @@ edit by hand, write the notes in the annotated tag instead.
 
 ## Unreleased
 
+#### Features
+
+- **la-compose**: GeoServer on the official OSGeo image, 2.28.6 ([68c4391](https://github.com/living-atlases/la-docker-compose/commit/68c4391dab9abf9d465ea1079f7fd70fcd4bf820))
+- **la-compose**: refuse the GeoServer CVE-2026-129243 chain at nginx ([af78708](https://github.com/living-atlases/la-docker-compose/commit/af7870801e197c4a906db56656b4babc0aa5594f))
+- **la-compose**: bound the species web service page sizes at nginx ([342809e](https://github.com/living-atlases/la-docker-compose/commit/342809eb3bdca74e5d0d391943ef0a869b45d65a))
+- **la-compose**: JVMs exit on OutOfMemoryError ([2ff2204](https://github.com/living-atlases/la-docker-compose/commit/2ff2204412d721db290a10bcdaaf80a92444d0b2))
+
+#### Fixes
+
+- **la-compose**: refuse a GeoServer extension zip that is not one ([51f623e](https://github.com/living-atlases/la-docker-compose/commit/51f623e1abd303bf76f70f74ba11e5878f0fce28))
+- **la-compose**: GeoServer CVE block fails closed ([29f3613](https://github.com/living-atlases/la-docker-compose/commit/29f36131ab2838139d6639a6f31a2a00a1f81e97))
+
+#### Tests and CI
+
+- **multihub**: TC23 renders geoserver with geoserver_image ([08f0035](https://github.com/living-atlases/la-docker-compose/commit/08f0035fc4ae4372a7a2c91265f0f1dc19463a30))
+
+<a name="v1.15.0"></a>
+
+## v1.15.0 - 2026-11-27
+
+**the legacy dashboard on docker-compose, and Airflow on a permanent Spark cluster**
+
+Validated by build #551 (la-docker-compose-tests) on this exact commit
+(bb9ecb3), SUCCESS in 206 min, 2026-11-27 14:14 UTC. CLEAN_MACHINE and
+FORCE_REDEPLOY on the three hosts of the default topology, with the medium
+dataset ingested and GATUS_ALL_BLOCKING=true.
+
+What #551 proved:
+  - Gatus Deep checks: GATE-PASSED (10/10)
+  - Gatus Deep + Data checks: GATE-PASSED (15/15)
+  - Gatus all endpoints: GATE-PASSED (139/139). One more than #540's 138:
+    dashboard.l-a.site, new in this tag.
+  - Airflow ingest E2E: 2099 records in Solr and in biocache-service, and in
+    data hub dh1, from a many-taxa dataset (21 species groups) instead of a
+    bird-only one.
+  - Cypress: all specs passed (107 tests, 100 passing, 7 pending), and the
+    spatial Playwright suite 6 passed. 106 passing, 0 failing in JUnit.
+  - ca-distrust: OK (0 trusting on all three hosts).
+  - Replica failover bench: CHECK OK.
+Nothing set the build result: not one "Setting overall build result" line.
+
+The legacy dashboard (livingatlases/dashboard 2.3-2.6) as a compose service.
+It was described, versioned and had an e2e target, but enabling it generated
+nothing. It is placed in every committed topology and its config URLs are
+frozen in the baseline. Version 2.6 renders 7 rows of biocache's species_group
+facet without a guard, so an index with records in 1-6 groups answers 500 on /
+(TASK-122). An empty index renders. The CI now ingests a dataset that covers
+many taxa, its DwCA cache is keyed by URL so a new dataset is never served
+from an old download, and a red dashboard check says how many groups the
+index has.
+
+Airflow can drive a permanent standalone Spark cluster over ssh
+(PIPELINES_SSH_HOST) instead of the in-process la_pipelines container. The
+DAGs' EMR-isms (s3-dist-cp, aws s3 housekeeping) become no-ops there. Steps
+that need python3 or Solr run on the master. ssh fails closed on host keys,
+and a cancelled task kills the remote step.
+
+Security:
+  - Java4Shell: -XX:-UseBASE64Intrinsics in the JVM 17+ services, the
+    Elasticsearch ones included (ES_JAVA_OPTS and CLI_JAVA_OPTS). It is left
+    out of Cassandra 3.x, which runs on Java 8 (TASK-121).
+  - nginx pinned to 1.30.7, the exact tag for the HTTP/2 and HTTP/3 RCEs
+    (CVE-2026-123633, CVE-2026-123007, CVE-2026-121810).
+
+Also since v1.14.1:
+  - The branding gate is included on a host that runs only auth.
+  - Migration playbooks: pg_dump writes its own dumps (with a test) and the
+    controller side of the fetch stays out of become.
+  - Topologies survive a data hub shaped as la-toolkit writes it, and re-home
+    only the hub values that name a host.
+  - Replica bench: it wedges a live replica of a deployed portal and checks
+    recovery without trusting RestartCount (TASK-115).
+  - A red Gatus endpoint or dashboard says what answered: status, errors and
+    the head of the body.
+  - explore-your-area probes a spatially valid record, as the hub page does.
+
+Known at tagging: the e2e stages remain non-blocking (E2E_BLOCKING=false)
+even though nothing failed in them. The dashboard's life-form panel is still
+a bug in the 2.6 war; the dataset only avoids it. The GeoServer commits on
+main after this tag (official OSGeo image, 2.28.6) are not part of it.
+
+### Commits (26 since v1.14.1)
+
+#### Features
+
+- **topologies**: place the dashboard in every variant ([1d72829](https://github.com/living-atlases/la-docker-compose/commit/1d72829df3becacbbe2a3438950490b3a245703e))
+- **airflow**: run the steps on a permanent Spark cluster over ssh ([3ff33db](https://github.com/living-atlases/la-docker-compose/commit/3ff33db164813b9bc9d19137da31bd98716e9e74))
+- **compose**: run the legacy dashboard ([31741b4](https://github.com/living-atlases/la-docker-compose/commit/31741b478b89247bc20e15ebaf6b084fef1cb743))
+
+#### Fixes
+
+- **topologies**: re-home only the hub values that name a host ([59fbb85](https://github.com/living-atlases/la-docker-compose/commit/59fbb851d4e11a26960ba08c79b67ed602eb418e))
+- **topologies**: survive a data hub shaped like la-toolkit writes it ([6c427a9](https://github.com/living-atlases/la-docker-compose/commit/6c427a9ee6cf26ae7c91746e8d6c35b1f6d7565c))
+- **airflow**: kill the remote step when the task is cancelled, and claim no isolation ([b2ef6f7](https://github.com/living-atlases/la-docker-compose/commit/b2ef6f72b30458a72bad196d77dfc7a7a06fc4a0))
+- **migration**: keep the controller side of the fetch out of become ([1cbf5d6](https://github.com/living-atlases/la-docker-compose/commit/1cbf5d651801087985493339efc29cfe3774a784))
+- **migration**: let pg_dump write its dumps, with a test ([cd3cd63](https://github.com/living-atlases/la-docker-compose/commit/cd3cd6315ad6f81185fb62ca5b33cfe61477de16))
+- **compose**: include the branding gate on a host that runs only auth ([9308ebe](https://github.com/living-atlases/la-docker-compose/commit/9308ebe4862bd25f68d8c62e744c1c5b5c152d6d))
+
+#### Tests and CI
+
+- e2e: explore-your-area probes a spatially valid record (#550) ([bb9ecb3](https://github.com/living-atlases/la-docker-compose/commit/bb9ecb3c09308a449d81da3ba6778d250305ebdd))
+- ingest a many-taxa dataset so the dashboard renders (TASK-122) ([f8262f2](https://github.com/living-atlases/la-docker-compose/commit/f8262f2a7f8b71b31bc8c0ee6b2b58ba205373bd))
+- a red dashboard or Gatus endpoint says what answered (TASK-122) ([c684d1e](https://github.com/living-atlases/la-docker-compose/commit/c684d1eb6e526bfb835257ea174674084a0eb75e))
+- **doi**: register Ansible's bool filter for the doi-service template ([5b2ad7f](https://github.com/living-atlases/la-docker-compose/commit/5b2ad7fd166fc66b59651f3c2a11f190dd8abeb5))
+- e2e: el nombre comun sobrevive hasta Explore your area ([131724d](https://github.com/living-atlases/la-docker-compose/commit/131724d2216e0b85f1493c3e72b2d8f64dbdb940))
+
 #### Documentation
 
-- **changelog**: v1.14.1 ([7ab8d27](https://github.com/living-atlases/la-docker-compose/commit/7ab8d27b1891c741b7e8e3e34884c3578e7f5e9c))
+- **gatus**: say which certificate the expiry checks see ([6e230d7](https://github.com/living-atlases/la-docker-compose/commit/6e230d7032ebf7e936c1d7210ccceb261e669fb9))
+- **changelog**: v1.14.1 ([9225cee](https://github.com/living-atlases/la-docker-compose/commit/9225ceea5de077fc73f08aa7272f56b1b99662c3))
+
+#### Maintenance
+
+- **baseline**: the dashboard config in the biocollect variant too ([0b7c5c0](https://github.com/living-atlases/la-docker-compose/commit/0b7c5c0de6549ec0c8e62a3debbd4b59a1d73e78))
+- **baseline**: freeze the dashboard config URLs ([ecf6d0c](https://github.com/living-atlases/la-docker-compose/commit/ecf6d0c98eef4804f5f990e4ba39d550e13322a6))
+
+#### Other changes
+
+- Java4Shell: the flag also in CLI_JAVA_OPTS for the Elasticsearch launcher ([849fdba](https://github.com/living-atlases/la-docker-compose/commit/849fdba874c6d2c0559ebbeb5cf2acf39a7fa22b))
+- nginx 1.30.7: exact tag for the HTTP/2 and HTTP/3 RCEs (CVE-2026-123633, CVE-2026-123007, CVE-2026-121810) ([99a0fe7](https://github.com/living-atlases/la-docker-compose/commit/99a0fe7a3bbd25492d5dfcd4a5bc4f36bc9937e2))
+- Java4Shell: sin el flag en Cassandra 3.x, que corre en Java 8 (TASK-121) ([f8b820f](https://github.com/living-atlases/la-docker-compose/commit/f8b820ff7bc497ce2e22497c454d59c99c88a817))
+- Java4Shell: el flag tambien en los Elasticsearch, por ES_JAVA_OPTS (TASK-121) ([b3d6fe0](https://github.com/living-atlases/la-docker-compose/commit/b3d6fe0bc7f35291dd4fb76de5a8be459f8d4e4f))
+- Java4Shell: -XX:-UseBASE64Intrinsics en los servicios JVM 17+ (TASK-121) ([ef1dd3e](https://github.com/living-atlases/la-docker-compose/commit/ef1dd3e9cbb8df84f03e0cb9ec6f06df63c0bfda))
+- probar tambien la recuperacion, y no fiarse de RestartCount ([f67fddc](https://github.com/living-atlases/la-docker-compose/commit/f67fddcfa9456ffb4440d105bbb105b2c332c180))
+- atascar una replica viva de un portal desplegado (AC#4 de TASK-115) ([d9af98f](https://github.com/living-atlases/la-docker-compose/commit/d9af98fc8d0a7a0b3c0ace6476c00505591ae949))
+- ala-install al dia: la config de image-service, fuera del alcance de la aplicacion ([fb26e0c](https://github.com/living-atlases/la-docker-compose/commit/fb26e0c2e42fed1f0d29a0f4f1b10805a8217733))
 
 <a name="v1.14.1"></a>
 
