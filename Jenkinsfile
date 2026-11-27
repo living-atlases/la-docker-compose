@@ -1075,6 +1075,9 @@ EOF
                     # bie_index_argument_blocking, rendered through nginx_vhost into a real
                     # nginx and probed: small pages pass, anything else is a 403. ~5s.
                     bash scripts/test-bie-index-arg-bounds.sh
+                    # geoserver_nginx_cve_block, the maps and the /geoserver block_if rendered into
+                    # a real nginx: portal WMS/WFS passes, the CVE-2026-129243 chain is a 403. ~5s.
+                    bash scripts/test-geoserver-cve-block.sh
 
                     # The per-host -Xmx budget: the template's arithmetic, and the tasks that
                     # render and parse it run through ansible-playbook -- on this venv's

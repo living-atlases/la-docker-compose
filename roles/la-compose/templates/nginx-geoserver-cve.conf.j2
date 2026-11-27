@@ -1,0 +1,42 @@
+# {{ ansible_managed | default('Managed by la-docker-compose') }}
+# GeoServer before 2.28.6 / 3.0.2 (CVE-2026-129243, -120705, -129244, -129245, 2026-11-23):
+# anonymous stored-query creation and XML inclusion read local files, the remember-me key among
+# them. Seen in the wild against Living Atlas portals on 2026-11-25. Until the image carries the
+# fix, nginx refuses the request shapes the chain needs; no public client of a portal uses them.
+# The /geoserver location refuses the request when $gs_cve_block is 1 (block_if in nginx_vhost).
+# Off with geoserver_nginx_cve_block: false once geoserver_version is 2.28.6 / 3.0.2 or later.
+
+# POST to the OGC endpoints: the chain sends CreateStoredQuery and GetFeature as XML bodies,
+# which nginx cannot read. GET keyword requests keep working; the admin UI and REST are untouched.
+map "$request_method:$uri" $gs_cve_post {
+    default 0;
+    "~*^POST:{{ geoserver_context_path | default('/geoserver') }}/(.+/)?(wfs|ows|wcs|wps)/?$" 1;
+}
+
+# Stored queries (Create/Drop/Describe/ListStoredQueries) and the built-in GetFeatureById.
+map $arg_request $gs_cve_req {
+    default 0;
+    "~*storedquer" 1;
+}
+map $arg_storedquery_id $gs_cve_sqid {
+    default 0;
+    "~." 1;
+}
+
+# A service name with a prefix (x/WFS) slips past the service security rules.
+map $arg_service $gs_cve_svc {
+    default 0;
+    "~(/|%2[fF]|%5[cC])" 1;
+}
+map $uri $gs_cve_prefix {
+    default 0;
+{% if geoserver_nginx_cve_workspaces | length > 0 %}
+    "~*^{{ geoserver_context_path | default('/geoserver') }}/({{ geoserver_nginx_cve_workspaces | map('regex_escape') | join('|') }})/(wfs|ows|wcs|wps|wms)/?$" 0;
+{% endif %}
+    "~*^{{ geoserver_context_path | default('/geoserver') }}/[^/]+/(wfs|ows|wcs|wps|wms)/?$" 1;
+}
+
+map "$gs_cve_post$gs_cve_req$gs_cve_sqid$gs_cve_svc$gs_cve_prefix" $gs_cve_block {
+    default 1;
+    "00000" 0;
+}

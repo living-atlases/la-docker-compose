@@ -897,6 +897,15 @@ geoserver_image_tag: "{{ geoserver_version | default(la_compose_geoserver_role_d
 # start). Without them a data dir from a VM loses its vector-tile GWC formats.
 geoserver_stable_extensions: "{{ geoserver_extension_urls | default(la_compose_geoserver_role_defaults.geoserver_extension_urls) | map('regex_replace', '^.*-([a-z0-9]+-plugin)\\.zip$', '\\1') | select('match', '^[a-z0-9]+-plugin$') | join(',') }}"
 
+# GeoServer CVE-2026-129243 chain (2026-11-23; fixed in 2.28.6 / 3.0.2): nginx refuses POST to
+# the OGC endpoints, stored queries, GetFeatureById and prefixed service names on /geoserver
+# (nginx-geoserver-cve.conf.j2). No public client of a portal sends those; the admin UI, REST and
+# GET WMS/WFS keep working. Turn it off once the image carries the fix.
+geoserver_nginx_cve_block: true
+# Workspaces whose virtual services (/geoserver/<ws>/wms...) stay reachable; any other prefix in
+# front of an OGC endpoint is refused. ALA's layers live in "ALA".
+geoserver_nginx_cve_workspaces: [ALA]
+
 # ============================================
 # Solr image
 # ============================================

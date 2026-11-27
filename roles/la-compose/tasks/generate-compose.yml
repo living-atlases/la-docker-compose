@@ -2401,6 +2401,8 @@
         # with geonetwork and /geoserver 404'd). The upstream fix removes the need for stopgap labels.
         is_proxy: true
         proxy_pass: "http://{{ geoserver_docker_host | default('la_geoserver') }}:{{ geoserver_port | default('8080') }}{{ geoserver_context_path | default('/geoserver') }}"
+        # $gs_cve_block comes from conf.d/geoserver-cve.conf (task below, same condition).
+        block_if: "{{ ['$gs_cve_block'] if geoserver_nginx_cve_block | bool else [] }}"
   when:
     - "'geoserver' in services_enabled"
     - "geoserver_hostname is defined"
@@ -2408,6 +2410,34 @@
     - geoserver
     - config
     - nginx_vhost
+    - docker-compose
+
+# The maps behind the /geoserver location's block_if (see nginx-geoserver-cve.conf.j2). conf.d is
+# ours (see metrics.conf), so the drop-in survives the next nginx_vhost run.
+- name: Ensure nginx refuses the GeoServer CVE-2026-129243 chain
+  ansible.builtin.template:
+    src: nginx-geoserver-cve.conf.j2
+    dest: "{{ nginx_conf_dir }}/conf.d/geoserver-cve.conf"
+    mode: '0644'
+    owner: "{{ docker_compose_userid }}"
+    group: "{{ docker_compose_usergid }}"
+  when:
+    - "'geoserver' in services_enabled"
+    - "geoserver_hostname is defined"
+    - geoserver_nginx_cve_block | bool
+  tags:
+    - geoserver
+    - nginx
+    - docker-compose
+
+- name: Remove the GeoServer CVE drop-in when it is off
+  ansible.builtin.file:
+    path: "{{ nginx_conf_dir }}/conf.d/geoserver-cve.conf"
+    state: absent
+  when: not (('geoserver' in services_enabled) and (geoserver_hostname is defined) and (geoserver_nginx_cve_block | bool))
+  tags:
+    - geoserver
+    - nginx
     - docker-compose
 
 - name: Register geonetwork nginx vhost (docker-local proxy to container)
