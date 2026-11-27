@@ -107,7 +107,7 @@ cat > "$TMP/statuses-vhost-red.json" <<'EOF2'
 [
   {"name":"records-ws occurrences search","group":"Deep checks","results":[{"success":true}]},
   {"name":"records-ws index fields","group":"Data checks","results":[{"success":true}]},
-  {"name":"https://hub.example.test/root","group":"hub.example.test","results":[{"success":false}]},
+  {"name":"https://hub.example.test/root","group":"hub.example.test","results":[{"success":false,"status":500,"errors":["read timeout"],"conditionResults":[{"condition":"[STATUS] < 500","success":false},{"condition":"[RESPONSE_TIME] < 10000","success":true}]}]},
   {"name":"https://hub.example.test/records","group":"hub.example.test","results":[{"success":true}]}
 ]
 EOF2
@@ -281,6 +281,19 @@ if [[ "$out" == *"hub.example.test / https://hub.example.test/root"* ]]; then
     pass "names the red endpoint with its group"
 else
     fail "does not say which endpoint (and group) is red"
+fi
+# The cluster is wiped before anyone reads the build: the line itself must say what Gatus saw.
+if [[ "$out" == *"https://hub.example.test/root  (status 500; read timeout; failed: [STATUS] < 500)"* \
+      && "$out" != *"failed: [RESPONSE_TIME]"* ]]; then
+    pass "a red endpoint carries its HTTP status, Gatus' errors and only the conditions that failed"
+else
+    fail "the red line does not say what Gatus saw: $(printf '%s' "$out" | grep -F 'hub.example.test/root')"
+fi
+out="$(run_gate GATUS_STATE=unhealthy -- --target ci-host-1 --blocking --timeout 5)"
+if [[ "$out" == *"[FAIL] "*"records-ws"* && "$out" != *"  ()"* && "$out" != *"status null"* ]]; then
+    pass "a result with no status, errors or conditions prints the bare name, nothing empty"
+else
+    fail "a bare result printed empty details: $(printf '%s' "$out" | grep -F '[FAIL]')"
 fi
 out="$(run_gate GATUS_STATE=total-green -- --target ci-host-1 --all-endpoints --blocking --timeout 5)"; rc=$?
 if [[ "$(marker_of "$out")" == "GATE-PASSED" && "$rc" -eq 0 && "$out" == *"all 4 'all endpoints'"* ]]; then

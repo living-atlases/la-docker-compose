@@ -2253,6 +2253,15 @@ ENVEOF
                                     fi
                                     [ -s "e2e/logs/${h}-\$svc.log" ] || rm -f "e2e/logs/${h}-\$svc.log"
                                 done
+                                # The dashboard's logback pins LOG_DIR, so docker logs holds only its
+                                # boot lines (#547): take the app's own file and its last healthchecks.
+                                dash='docker inspect la_dashboard >/dev/null 2>&1 || exit 0; docker exec la_dashboard tail -n 400 /var/log/tomcat9/dashboard.log; echo "--- State.Health"; docker inspect --format "{{json .State.Health}}" la_dashboard'
+                                if [ "${h}" = "localhost" ] || [ "${h}" = "127.0.0.1" ]; then
+                                    sh -c "\$dash" > "e2e/logs/${h}-la_dashboard.log" 2>&1
+                                else
+                                    ssh -o BatchMode=yes -o StrictHostKeyChecking=no ${h} "\$dash" > "e2e/logs/${h}-la_dashboard.log" 2>&1
+                                fi
+                                [ -s "e2e/logs/${h}-la_dashboard.log" ] || rm -f "e2e/logs/${h}-la_dashboard.log"
                                 exit 0
                             """
                         }

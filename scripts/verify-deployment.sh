@@ -261,7 +261,15 @@ done
 # Evaluate: latest result per endpoint must be success.
 # Name red endpoints as "group / name": with --all-endpoints the same URL-shaped name can
 # appear under several groups, and the group is what says which vhost or check family it is.
-unhealthy="$(printf '%s' "$raw" | jq -r --argjson groups "$GROUPS_JSON" "($JQ_NORM)[] | select($IN_GROUPS) | select((.results[-1].success)==false) | \"\\(.group) / \\(.name)\"")"
+# Each red line also carries what Gatus saw -- HTTP status, its errors, the conditions that
+# failed -- because by the time anyone reads a red build the cluster has been wiped (#546/#547
+# died on "dashboard.l-a.site / .../root" and nothing said whether it was a 500 or a 502).
+JQ_RED='.results[-1] as $r | "\(.group) / \(.name)" + ([
+  (if (($r.status // 0) | tonumber? // 0) > 0 then "status \($r.status)" else empty end),
+  (($r.errors // [])[] | tostring),
+  (($r.conditionResults // [])[] | select(.success == false) | "failed: \(.condition)")
+] | if length > 0 then "  (" + join("; ") + ")" else "" end)'
+unhealthy="$(printf '%s' "$raw" | jq -r --argjson groups "$GROUPS_JSON" "($JQ_NORM)[] | select($IN_GROUPS) | select((.results[-1].success)==false) | $JQ_RED")"
 total="$(printf '%s' "$raw" | jq -r --argjson groups "$GROUPS_JSON" "[ ($JQ_NORM)[] | select($IN_GROUPS) ] | length")"
 
 if [[ -n "$unhealthy" ]]; then
