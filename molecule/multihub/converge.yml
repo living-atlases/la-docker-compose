@@ -673,7 +673,8 @@
         mode: "0644"
       vars:
         data_dir: /data
-        geoserver_image_tag: test
+        geoserver_image: geoserver:test
+        geoserver_extensions_dir: /data/geoserver-extensions/test
         geonetwork_image_tag: test
         geoserver_stable_extensions: ""
         geonetwork_db_password: test
