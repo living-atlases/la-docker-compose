@@ -18,19 +18,26 @@ type Probe = { lat: number; lon: number; guid: string; vernacular: string };
 // spatiallyValid:true because the hub page filters on it and the web service does not: a
 // record with bad coordinates (one of the CI's birds sits in the Atlantic) is listed by
 // explore/group and never by the page, which then shows "[no species found]" (#550).
+// taxonRank:species because ALL_SPECIES lists species: a record identified to genus or
+// subspecies carries a taxonConceptID the list never shows (#552).
 const probeUrl = () =>
   serviceUrl(
     "recordsWs",
     "/occurrences/search?q=*:*&fq=vernacularName:*&fq=decimalLatitude:*" +
-      "&fq=spatiallyValid:true&pageSize=1"
+      "&fq=spatiallyValid:true&fq=taxonRank:species&pageSize=1"
   );
 
-const exploreUrl = (p: Probe, radius: number | string) =>
+// q narrows the list to one taxon. Without it the probe's taxon had to make the first page
+// of every species around it, which a dense dataset (a BioBlitz) can push off the page.
+const exploreUrl = (p: Probe, radius: number | string, q = "*:*") =>
   serviceUrl(
     "recordsWs",
-    `/explore/group/ALL_SPECIES?q=*:*&lat=${p.lat}&lon=${p.lon}&radius=${radius}` +
-      `&pageSize=500&includeRank=false`
+    `/explore/group/ALL_SPECIES?q=${encodeURIComponent(q)}&lat=${p.lat}&lon=${p.lon}` +
+      `&radius=${radius}&pageSize=500&includeRank=false`
   );
+
+// Quoted: COL taxon IDs are alphanumeric and some carry characters SOLR would parse.
+const ownTaxon = (p: Probe) => `taxonConceptID:"${p.guid}"`;
 
 // A record with coordinates and a common name, or null on an index without one.
 function findProbe(): Cypress.Chainable<Probe | null> {
@@ -61,11 +68,16 @@ describe("Explore your area", () => {
         cy.log("no georeferenced record with a common name — nothing to check");
         return;
       }
-      cy.request({ url: exploreUrl(p, 1), failOnStatusCode: false }).then((resp) => {
-        expect(resp.status, `GET ${exploreUrl(p, 1)}`).to.eq(200);
+      const url = exploreUrl(p, 1, ownTaxon(p));
+      cy.request({ url, failOnStatusCode: false }).then((resp) => {
+        expect(resp.status, `GET ${url}`).to.eq(200);
         const entries: ExploreEntry[] = resp.body;
         const entry = entries.find((e) => e.guid === p.guid);
-        expect(entry, `taxon ${p.guid} listed around its own record`).to.exist;
+        expect(
+          entry,
+          `taxon ${p.guid} ("${p.vernacular}") listed around its own record at ` +
+            `${p.lat},${p.lon}; got ${JSON.stringify(entries.map((e) => e.guid))}`
+        ).to.exist;
         expect(
           entry!.commonName,
           `common name of ${p.guid} lost in explore/group (the record has "${p.vernacular}")`
