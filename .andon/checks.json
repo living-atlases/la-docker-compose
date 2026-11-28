@@ -86,6 +86,13 @@
     },
     {
       "match": [
+        "roles/la-compose/templates/docker-compose/infrastructure/cassandra.yml.j2",
+        "scripts/test-cassandra-image.sh"
+      ],
+      "run": "bash scripts/test-cassandra-image.sh"
+    },
+    {
+      "match": [
         "roles/la-compose/templates/docker-compose/services/geoserver.yml.j2",
         "roles/la-compose/defaults/main.yml",
         "scripts/test-geoserver-image-tag.sh"

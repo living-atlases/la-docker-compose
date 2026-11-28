@@ -1,7 +1,14 @@
   # Cassandra - NoSQL database for biocache
+{# The image: cassandra:<cassandra_version>, or for the versions la-docker-images derives,
+   livingatlases/cassandra:<version>-brotli (the same image plus the distro's security
+   updates). 3.11 is end of life: upstream's cassandra:3.11.19 (jammy, last rebuilt
+   2025-11-14) keeps libbrotli1 1.0.9-2build6 (CVE-2026-111497, CISA KEV). 4.x and 5.x are
+   bookworm and carry no libbrotli1. cassandra_image overrides the whole reference. #}
+{% set cassandra_tag = cassandra_version | default('5.0.6') | string %}
+{% set cassandra_ref = cassandra_image | default(('livingatlases/cassandra:' ~ cassandra_tag ~ '-brotli') if cassandra_tag in (cassandra_derived_versions | default(['3.11.19'])) else ('cassandra:' ~ cassandra_tag)) %}
 services:
   cassandra:
-    image: cassandra:{{ cassandra_version | default('5.0.6') }}
+    image: {{ cassandra_ref }}
     container_name: la_cassandra
     profiles: [dbs, full]
     extra_hosts: {{ docker_extra_hosts_dict | default({}) | to_json }}
@@ -50,7 +57,7 @@ services:
       start_period: 120s
 
   cassandra-load-keyspace:
-    image: cassandra:{{ cassandra_version | default('5.0.6') }}
+    image: {{ cassandra_ref }}
     container_name: la_cassandra_init
     profiles: [dbs, full]
     extra_hosts: {{ docker_extra_hosts_dict | default({}) | to_json }}
