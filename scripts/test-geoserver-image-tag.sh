@@ -77,6 +77,8 @@ run "inventory geoserver_version" "docker.osgeo.org/geoserver:2.25.2" "geoserver
 run "derived version" "livingatlases/geoserver:2.28.6-brotli" "geoserver_version=2.28.6"
 run "inventory geoserver_image_tag override" "docker.osgeo.org/geoserver:2.28.5" "geoserver_version=2.25.2 geoserver_image_tag=2.28.5"
 run "-e geoserver_image_tag override" "docker.osgeo.org/geoserver:2.28.5" "geoserver_version=2.25.2" -e geoserver_image_tag=2.28.5
+run "kartoza-era -brotli tag" "docker.osgeo.org/geoserver:2.28.3" "geoserver_image_tag=2.28.3-brotli"
+run "kartoza-era -brotli tag of a derived version" "livingatlases/geoserver:2.28.6-brotli" "geoserver_image_tag=2.28.6-brotli"
 run "geoserver_image override" "docker.osgeo.org/geoserver:2.28.6" "geoserver_version=2.28.6 geoserver_image=docker.osgeo.org/geoserver:2.28.6"
 want_opts="-Xmx4g -Xms1g -Xss2m" run "inventory geoserver_java_opts" "$default_img" "geoserver_java_opts='-Xmx4g -Xms1g -Xss2m'"
 exit $fail

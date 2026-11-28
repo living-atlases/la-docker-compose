@@ -896,9 +896,11 @@ geoserver_image_tag: "{{ geoserver_version | default(la_compose_geoserver_role_d
 # builds, its derived livingatlases/geoserver:<version>-brotli (the same image plus the distro's
 # security updates: the official 2.28.6 ships a libbrotli1 below the noble fix, CVE-2026-111497).
 # kartoza images no longer fit: the environment in services/geoserver.yml is the official
-# image's. geoserver_image overrides the whole reference.
+# image's. geoserver_image overrides the whole reference. Both are picked by the bare release, so
+# a tag left from the kartoza era (geoserver_image_tag=2.28.3-brotli, still in older inventories)
+# keeps its version instead of asking OSGeo for a tag it never published.
 geoserver_derived_versions: ["2.28.6"]
-geoserver_image: "{{ ('livingatlases/geoserver:' ~ geoserver_image_tag ~ '-brotli') if geoserver_image_tag in geoserver_derived_versions else ('docker.osgeo.org/geoserver:' ~ geoserver_image_tag) }}"
+geoserver_image: "{{ ('livingatlases/geoserver:' ~ geoserver_release ~ '-brotli') if geoserver_release in geoserver_derived_versions else ('docker.osgeo.org/geoserver:' ~ geoserver_release) }}"
 # Extensions: the VM WAR install's (ala-install geoserver_extension_urls: pyramid and
 # vectortiles; without them a data dir from a VM loses its vector-tile GWC formats) plus
 # control-flow, which kartoza bundled and the official image does not: without it the
