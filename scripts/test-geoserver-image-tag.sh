@@ -11,6 +11,9 @@
 # plus control-flow (kartoza bundled it, the official image does not), from the staged zips.
 # And the heap: EXTRA_JAVA_OPTS (the image's CATALINA_OPTS overrides JAVA_OPTS), and the
 # default thread stack must not be 256k (GetCapabilities SIGSEGV).
+# A kartoza-era -brotli pin of a release with no derived image moves to the default release when
+# that is not older (the official image of that release lacks the fixes the tag stood for), never
+# downward; a release without the CVE-2026-129243 fix (below 2.28.6, 3.0.0-3.0.1) is flagged.
 # Runs real ansible so variable precedence (role defaults < inventory < -e) is exercised.
 set -eu
 cd "$(dirname "$0")/.."
@@ -27,6 +30,9 @@ cat > "$tmp/roles/gs/tasks/main.yml" <<EOF
 - ansible.builtin.template:
     src: $repo/roles/la-compose/templates/docker-compose/services/geoserver.yml.j2
     dest: "{{ out }}"
+- ansible.builtin.copy:
+    content: "replaced={{ geoserver_legacy_tag_replaced | bool }} lacks_fix={{ geoserver_release_lacks_cve_fix | bool }}\n"
+    dest: "{{ out }}.flags"
 EOF
 cat > "$tmp/play.yml" <<'EOF'
 - hosts: all
@@ -65,6 +71,11 @@ run() {  # label, expected image, inventory host vars, extra args...
     echo "[PASS] $label -> extensions from /data/geoserver-extensions/$rel"
   else echo "[FAIL] $label: staged extensions dir for $rel not mounted, or INSTALL_EXTENSIONS not false"; fail=1; fi
   python3 -c 'import sys,yaml; yaml.safe_load(open(sys.argv[1]))' "$tmp/out.yml" || { echo "[FAIL] $label: not valid YAML"; fail=1; }
+  if [ -n "${want_flags:-}" ]; then
+    local flags; flags=$(cat "$tmp/out.yml.flags")
+    if [ "$flags" = "$want_flags" ]; then echo "[PASS] $label -> $flags"
+    else echo "[FAIL] $label: want $want_flags, got $flags"; fail=1; fi
+  fi
 }
 
 derived=$(sed -n 's/^geoserver_derived_versions: *\[\(.*\)\]$/\1/p' roles/la-compose/defaults/main.yml | tr -d '" ')
@@ -77,7 +88,12 @@ run "inventory geoserver_version" "docker.osgeo.org/geoserver:2.25.2" "geoserver
 run "derived version" "livingatlases/geoserver:2.28.6-brotli" "geoserver_version=2.28.6"
 run "inventory geoserver_image_tag override" "docker.osgeo.org/geoserver:2.28.5" "geoserver_version=2.25.2 geoserver_image_tag=2.28.5"
 run "-e geoserver_image_tag override" "docker.osgeo.org/geoserver:2.28.5" "geoserver_version=2.25.2" -e geoserver_image_tag=2.28.5
-run "kartoza-era -brotli tag" "docker.osgeo.org/geoserver:2.28.3" "geoserver_image_tag=2.28.3-brotli"
+want_flags="replaced=True lacks_fix=False" run "kartoza-era -brotli tag moves to the default release" "$default_img" "geoserver_image_tag=2.28.3-brotli"
+want_flags="replaced=False lacks_fix=False" run "kartoza-era -brotli tag newer than the default keeps its release" "docker.osgeo.org/geoserver:2.29.1" "geoserver_image_tag=2.29.1-brotli"
+want_flags="replaced=True lacks_fix=False" run "kartoza-era -brotli tag follows an inventory geoserver_version" "livingatlases/geoserver:2.28.6-brotli" "geoserver_version=2.28.6 geoserver_image_tag=2.28.3-brotli"
+want_flags="replaced=False lacks_fix=True" run "a deliberate old pin deploys, flagged" "docker.osgeo.org/geoserver:2.28.3" "geoserver_version=2.28.3"
+want_flags="replaced=False lacks_fix=True" run "3.0.1 is flagged" "docker.osgeo.org/geoserver:3.0.1" "geoserver_version=3.0.1"
+want_flags="replaced=False lacks_fix=False" run "3.0.2 is not flagged" "docker.osgeo.org/geoserver:3.0.2" "geoserver_version=3.0.2"
 run "kartoza-era -brotli tag of a derived version" "livingatlases/geoserver:2.28.6-brotli" "geoserver_image_tag=2.28.6-brotli"
 run "geoserver_image override" "docker.osgeo.org/geoserver:2.28.6" "geoserver_version=2.28.6 geoserver_image=docker.osgeo.org/geoserver:2.28.6"
 want_opts="-Xmx4g -Xms1g -Xss2m" run "inventory geoserver_java_opts" "$default_img" "geoserver_java_opts='-Xmx4g -Xms1g -Xss2m'"

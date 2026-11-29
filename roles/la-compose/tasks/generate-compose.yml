@@ -2415,6 +2415,22 @@
 # GeoServer extensions (geoserver_stable_extensions), downloaded once per release into the host
 # dir that services/geoserver.yml mounts as the image's ADDITIONAL_LIBS_DIR. A missing zip fails
 # here, not as a GeoServer that starts without control-flow or vector tiles.
+- name: Warn about the GeoServer release
+  ansible.builtin.debug:
+    msg: >-
+      {{ ('WARNING: geoserver_image_tag=' ~ geoserver_image_tag ~ ' is a kartoza-era tag with no derived image; deploying GeoServer '
+          ~ geoserver_release ~ ' (the default release) instead of the official ' ~ geoserver_requested_release
+          ~ ', which lacks the libbrotli1 and CA fixes the -brotli tag stood for. Drop the pin from the inventory. ')
+         if (geoserver_legacy_tag_replaced | bool) else '' }}{{ ('WARNING: GeoServer ' ~ geoserver_release
+          ~ ' lacks the fix for the CVE-2026-129243 chain (2.28.6 / 3.0.2); geoserver_nginx_cve_block mitigates it, update geoserver_version.')
+         if (geoserver_release_lacks_cve_fix | bool) else '' }}
+  when:
+    - "'geoserver' in services_enabled"
+    - (geoserver_legacy_tag_replaced | bool) or (geoserver_release_lacks_cve_fix | bool)
+  tags:
+    - geoserver
+    - docker-compose
+
 - name: Ensure the GeoServer extensions dir exists
   ansible.builtin.file:
     path: "{{ geoserver_extensions_dir }}"
@@ -2698,9 +2714,12 @@
 # expression for zookeeper_version. Ansible re-templates inventory values at
 # lookup time, so a `when: '{' in ...` guard never catches it. Override here;
 # --extra="zookeeper_version=X.Y.Z" still wins via Ansible precedence.
+# 3.9.7: upstream tags up to 3.9.5 ship libbrotli1 1.0.9-2build6 (CVE-2026-111497, CISA KEV),
+# and 3.9.7 carries the Java4Shell-fixed JDK (17.0.21.1). Same 3.9 line, so the data volume and
+# Solr's ZooKeeper client are unaffected. infrastructure/zookeeper.yml.j2 picks the derived image.
 - name: Force zookeeper version
   ansible.builtin.set_fact:
-    zookeeper_version: "3.9.3"
+    zookeeper_version: "3.9.7"
   tags:
     - docker-compose
 

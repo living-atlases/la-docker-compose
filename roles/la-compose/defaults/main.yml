@@ -891,14 +891,18 @@ ala_upstream_fallbacks:
 # missing ala-install checkout must fail the render, not silently pick an old image.
 la_compose_ala_install_dir: "{{ playbook_dir }}/../ala-install"
 la_compose_geoserver_role_defaults: "{{ lookup('file', la_compose_ala_install_dir ~ '/ansible/roles/geoserver/defaults/main.yml') | from_yaml }}"
-geoserver_image_tag: "{{ geoserver_version | default(la_compose_geoserver_role_defaults.geoserver_version) }}"
+geoserver_image_tag: "{{ geoserver_default_release }}"
 # The image: the official one (docker.osgeo.org/geoserver), or, for the versions la-docker-images
 # builds, its derived livingatlases/geoserver:<version>-brotli (the same image plus the distro's
 # security updates: the official 2.28.6 ships a libbrotli1 below the noble fix, CVE-2026-111497).
 # kartoza images no longer fit: the environment in services/geoserver.yml is the official
-# image's. geoserver_image overrides the whole reference. Both are picked by the bare release, so
-# a tag left from the kartoza era (geoserver_image_tag=2.28.3-brotli, still in older inventories)
-# keeps its version instead of asking OSGeo for a tag it never published.
+# image's. geoserver_image overrides the whole reference. Both are picked by the bare release.
+# A tag left from the kartoza era (geoserver_image_tag=2.28.3-brotli, still in older inventories)
+# was only ever a way to get a patched image: when la-docker-images builds that release it gets
+# the derived one; otherwise it moves to the default release (geoserver_version, else ala-install's)
+# when that is not older, and the deploy says so. Taken verbatim it would run the official image
+# of that release, with the libbrotli1 and CA roots the -brotli tag was there to avoid. Never
+# downward: a GeoServer data dir cannot be downgraded, so a newer -brotli pin keeps its release.
 geoserver_derived_versions: ["2.28.6"]
 geoserver_image: "{{ ('livingatlases/geoserver:' ~ geoserver_release ~ '-brotli') if geoserver_release in geoserver_derived_versions else ('docker.osgeo.org/geoserver:' ~ geoserver_release) }}"
 # Extensions: the VM WAR install's (ala-install geoserver_extension_urls: pyramid and
@@ -913,7 +917,13 @@ geoserver_stable_extensions: "{{ ((geoserver_extension_urls | default(la_compose
 # ADDITIONAL_LIBS_DIR (INSTALL_EXTENSIONS=false): no SourceForge download on every container
 # start, and no start that comes up silently without them.
 geoserver_extensions_base_url: "https://downloads.sourceforge.net/project/geoserver/GeoServer"
-geoserver_release: "{{ geoserver_image_tag | regex_replace('-.*$', '') }}"
+geoserver_default_release: "{{ geoserver_version | default(la_compose_geoserver_role_defaults.geoserver_version) }}"
+geoserver_requested_release: "{{ geoserver_image_tag | regex_replace('-.*$', '') }}"
+geoserver_legacy_tag_replaced: "{{ (geoserver_image_tag is search('-brotli$')) and (geoserver_requested_release not in geoserver_derived_versions) and (geoserver_default_release is version(geoserver_requested_release, '>')) }}"
+geoserver_release: "{{ geoserver_default_release if (geoserver_legacy_tag_replaced | bool) else geoserver_requested_release }}"
+# GeoServer CVE-2026-129243 chain: fixed in 2.28.6 and 3.0.2, in no older line. A release without
+# the fix still deploys (a pin may be deliberate, and the nginx block below stays on), with a warning.
+geoserver_release_lacks_cve_fix: "{{ (geoserver_release is version('2.28.6', '<')) or (geoserver_release is version('3.0.0', '>=') and geoserver_release is version('3.0.2', '<')) }}"
 geoserver_extensions_dir: "{{ data_dir }}/geoserver-extensions/{{ geoserver_release }}"
 
 # GeoServer CVE-2026-129243 chain (2026-11-23; fixed in 2.28.6 / 3.0.2): on /geoserver nginx lets
