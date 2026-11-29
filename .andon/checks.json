@@ -93,6 +93,13 @@
     },
     {
       "match": [
+        "roles/la-compose/templates/docker-compose/infrastructure/postgres.yml.j2",
+        "scripts/test-postgres-image.sh"
+      ],
+      "run": "bash scripts/test-postgres-image.sh"
+    },
+    {
+      "match": [
         "roles/la-compose/templates/docker-compose/services/geoserver.yml.j2",
         "roles/la-compose/defaults/main.yml",
         "scripts/test-geoserver-image-tag.sh"
@@ -461,9 +468,10 @@
       "match": [
         "roles/la-compose/tasks/schema-migrations.yml",
         "scripts/test-logger-authorize-ips.sh",
-        "scripts/test-userdetails-authorize-ips.sh"
+        "scripts/test-userdetails-authorize-ips.sh",
+        "scripts/test-postgis-extension-upgrade.sh"
       ],
-      "run": "VENV_MOLECULE=.venv-molecule bash scripts/test-logger-authorize-ips.sh && VENV_MOLECULE=.venv-molecule bash scripts/test-userdetails-authorize-ips.sh"
+      "run": "VENV_MOLECULE=.venv-molecule bash scripts/test-logger-authorize-ips.sh && VENV_MOLECULE=.venv-molecule bash scripts/test-userdetails-authorize-ips.sh && VENV_MOLECULE=.venv-molecule bash scripts/test-postgis-extension-upgrade.sh"
     },
     {
       "match": [

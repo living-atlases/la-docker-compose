@@ -26,7 +26,6 @@ mailhog/mailhog:v1.0.1|2027-05-12|Mail catcher with no relay: the stack sets MH_
 ghcr.io/google/cadvisor:v0.60.6|2027-05-12|Reads the local docker socket and serves metrics; no remote storage driver is configured anywhere in this repo, so it is never a TLS client. Tag built 2026-09-18, before the distrust.
 solr:8.11.4|2027-05-12|Server role here: it accepts TLS and never initiates it. Pinned immutable tag built 2024-09-24, so no pull can carry the fix. Revisit if replication or remote streaming to an outside host is ever configured.
 docker.elastic.co/elasticsearch/elasticsearch:7.17.29|2027-05-12|Server role here (DOI storage): it accepts TLS and never initiates it. Pinned immutable tag built 2025-06-19, before the distrust. Revisit if a remote snapshot repository or reindex-from-remote is ever configured.
-postgis/postgis:16-3.4-alpine|2027-05-12|Server role here: it accepts TLS and never initiates it. Pinned immutable tag built 2024-10-14. Revisit if postgres_fdw or dblink to an outside host is ever configured.
 cassandra:5.0.6|2027-05-12|Server role here: it accepts TLS and never initiates it. Pinned immutable tag built 2026-03-17, before the distrust.
 TSV
 )}"

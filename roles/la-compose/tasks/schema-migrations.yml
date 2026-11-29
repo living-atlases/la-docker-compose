@@ -178,3 +178,76 @@
   no_log: true
   when: emmet_authorised_hosts.stdout_lines is defined
   tags: [db-init, db-migrations]
+
+# --- Migration 4: PostGIS extensions follow the postgres image ----------------
+# postgres.yml.j2 moved from postgis/postgis:16-3.4-alpine (frozen since 2024-10-14 on
+# PostgreSQL 16.4) to 16-3.7-alpine. The server minor needs nothing, but the extensions keep
+# the version they were created with until each database is updated: postgis, and the
+# postgis_topology / postgis_tiger_geocoder the image's initdb scripts add to POSTGRES_DB and
+# template_postgis. postgis_extensions_upgrade() updates all of them in one database (a bare
+# ALTER EXTENSION postgis UPDATE would leave the other two behind). Only databases with an
+# extension behind the image's default version are touched, so a redeploy changes nothing.
+# template_postgis is included, so databases created from it later start on the new version.
+# PostGIS 3.7 no longer ships postgis_tiger_geocoder (the US Census geocoder): where the 3.4
+# image installed it, it stays at 3.4.3. It is plain SQL, nothing loads it, and the per-database
+# restores of restore-databases.yml do not carry it; the last task names where it is left, and
+# nothing is dropped. Runs where init-databases started la_postgres (postgres_consumer_here).
+
+- name: "DB Migration: PostGIS — list the databases"
+  ansible.builtin.command: >
+    docker exec -u postgres la_postgres psql -tAc
+    "SELECT datname FROM pg_database WHERE datallowconn ORDER BY 1"
+  register: postgis_databases
+  become: true
+  changed_when: false
+  when: postgres_consumer_here | default(false) | bool
+  tags: [db-init, db-migrations]
+
+- name: "DB Migration: PostGIS — find extensions behind the image's version"
+  ansible.builtin.command: >
+    docker exec -u postgres la_postgres psql -d "{{ item }}" -tAc
+    "SELECT string_agg(e.extname || ' ' || e.extversion || ' -> ' || a.default_version, ', ' ORDER BY e.extname)
+       FROM pg_extension e JOIN pg_available_extensions a ON a.name = e.extname
+      WHERE e.extname LIKE 'postgis%' AND e.extversion <> a.default_version"
+  loop: "{{ postgis_databases.stdout_lines | default([]) }}"
+  register: postgis_outdated
+  become: true
+  changed_when: false
+  tags: [db-init, db-migrations]
+
+- name: "DB Migration: PostGIS — update the extensions to the image's version"
+  ansible.builtin.command: >
+    docker exec -u postgres la_postgres psql -v ON_ERROR_STOP=1 -d "{{ item.item }}" -c
+    "SELECT postgis_extensions_upgrade();"
+  loop: >-
+    {{ postgis_outdated.results | default([]) | selectattr('stdout', 'defined')
+       | rejectattr('stdout', 'equalto', '') | list }}
+  loop_control:
+    label: "{{ item.item }}: {{ item.stdout }}"
+  become: true
+  tags: [db-init, db-migrations]
+
+- name: "DB Migration: PostGIS — find extensions the image no longer ships"
+  ansible.builtin.command: >
+    docker exec -u postgres la_postgres psql -d "{{ item }}" -tAc
+    "SELECT string_agg(e.extname || ' ' || e.extversion, ', ' ORDER BY e.extname)
+       FROM pg_extension e LEFT JOIN pg_available_extensions a ON a.name = e.extname
+      WHERE e.extname LIKE 'postgis%' AND a.name IS NULL"
+  loop: "{{ postgis_databases.stdout_lines | default([]) }}"
+  register: postgis_unshipped
+  become: true
+  changed_when: false
+  tags: [db-init, db-migrations]
+
+- name: "DB Migration: PostGIS — report extensions left behind"
+  ansible.builtin.debug:
+    msg: >-
+      {{ item.item }} keeps {{ item.stdout }}: the postgres image no longer ships it, so it was
+      not updated. Harmless while nothing uses it; DROP EXTENSION it by hand once you are sure
+      nothing does (postgis_tiger_geocoder is the US Census geocoder).
+  loop: >-
+    {{ postgis_unshipped.results | default([]) | selectattr('stdout', 'defined')
+       | rejectattr('stdout', 'equalto', '') | list }}
+  loop_control:
+    label: "{{ item.item }}"
+  tags: [db-init, db-migrations]

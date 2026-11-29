@@ -8,7 +8,14 @@ services:
     # (cas, collectory, image-service, doi, data-quality) are unaffected. Extensions are
     # created per-DB in init-databases.yml (not relied on from template_postgis), so this is
     # safe on volumes first initialised by the plain postgres image.
-    image: postgis/postgis:16-3.4-alpine
+    # 16-3.4-alpine stopped being rebuilt on 2024-10-14 (PostgreSQL 16.4, without the 12-nov-2026
+    # fixes, CVE-2026-116331 among them); 16-3.7-alpine follows the 16.x minors. Same major, so the
+    # data volume is used as is; schema-migrations.yml then moves the PostGIS extensions of every
+    # database to the image's version. Keep an -alpine tag: musl collates by code point, so the
+    # indexes stay valid across images (a Debian tag would change the collation under them).
+    # Going back to an older tag once the extensions were updated means restoring the pre-deploy
+    # dump, not just changing the tag. postgres_image overrides the whole reference.
+    image: {{ postgres_image | default('postgis/postgis:16-3.7-alpine') }}
     extra_hosts: {{ docker_extra_hosts_dict | default({}) | to_json }}
     # password_encryption=md5: the geonetwork:3.4.4-postgres image bundles an old libpq (<10)
     # that cannot do SCRAM, which postgres 16 uses by default -> its createdb step fails with
