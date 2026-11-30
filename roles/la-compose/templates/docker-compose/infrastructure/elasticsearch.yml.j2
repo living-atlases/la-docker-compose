@@ -2,9 +2,11 @@
 services:
   elasticsearch:
     # 8.10.0 is on Ubuntu focal, which has no fixed libbrotli1 (CVE-2026-111497). 8.17 is on noble;
-    # the derived image adds the distro's libbrotli1 update. Minor upgrade of 8.x: a data volume
-    # written by 8.10 opens as it is. elasticsearch_image takes the whole reference.
-    image: {{ elasticsearch_image | default('livingatlases/elasticsearch:8.17.10-brotli') }}
+    # the derived image adds the distro's libbrotli1 update. 8.19.26 because 8.17 bundles JDK 23,
+    # a line with no Java4Shell fix (CVE-2026-114938); 8.19.26 bundles the fixed JDK 27.0.1.1.
+    # Minor upgrade of 8.x: a data volume written by 8.10 or 8.17 opens as it is, but cannot go
+    # back to 8.17 once 8.19 has written it. elasticsearch_image takes the whole reference.
+    image: {{ elasticsearch_image | default('livingatlases/elasticsearch:8.19.26-brotli') }}
     container_name: la_elasticsearch
     profiles: [dbs, full]
     extra_hosts: {{ docker_extra_hosts_dict | default({}) | to_json }}
