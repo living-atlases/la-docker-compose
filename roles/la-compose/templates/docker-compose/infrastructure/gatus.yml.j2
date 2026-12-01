@@ -26,7 +26,7 @@ services:
     # constructs against a small test inventory, NOT a portal's full endpoint
     # list: the first time the real config meets 5.38 is a full CI run or a
     # deploy.
-    image: twinproduction/gatus:{{ gatus_version | default('v5.38.0') }}
+    image: ${GATUS_IMAGE:-twinproduction/gatus:{{ gatus_version | default('v5.38.0') }}}
     extra_hosts: {{ docker_extra_hosts_dict | default({}) | to_json }}
     volumes:
       - ../gatus/config:/config

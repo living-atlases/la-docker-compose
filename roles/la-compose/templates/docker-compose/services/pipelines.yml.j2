@@ -1,6 +1,6 @@
 services:
   la_pipelines:
-    image: {% set svc_reg = la_pipelines_registry | default(docker_registry | default('')) %}{{ svc_reg }}{% if svc_reg %}/{% endif %}la-pipelines:${TAG:-latest}
+    image: ${LA_PIPELINES_IMAGE:-{% set svc_reg = la_pipelines_registry | default(docker_registry | default('')) %}{{ svc_reg }}{% if svc_reg %}/{% endif %}la-pipelines:{{ la_pipelines_docker_tag | default('${TAG:-latest}') }}}
     container_name: la_pipelines
     profiles: [app-core, full]
     # Cross-host datastore reachability: on multihost the pipelines host (e.g. mh-3)

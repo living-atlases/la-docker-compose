@@ -480,6 +480,20 @@ Key variables (see `roles/la-compose/defaults/main.yml`): `la_env` (`ci` |
 `pre_deploy_backup_keep`, `config_change_restart`, `allow_service_removal`,
 `docker_desktop_workaround`.
 
+### Image versions
+
+Every service template reads its image from the host's `.env`, `image: ${<SVC>_IMAGE:-<the reference rendered from the inventory>}`. Without a line in the `.env` it is the same reference as always. `docker_service_images` in `roles/la-compose/defaults/main.yml` lists each of those variables with the inventory variable that sets its version.
+
+With `la_env=production` the deploy refuses an image that resolves to `latest` or to no tag, and names the inventory variable to set (`tasks/check-image-pins.yml`, after the render and before any pull). In ci/dev it only warns. For an image that only publishes `latest` (`ala-namematching-server`, `la-pipelines`), pin it by digest, e.g. `namematching_docker_tag: "latest@sha256:<digest>"`. Only the `l-a-site-certs` image may float: the wildcard certificate is renewed into it.
+
+To change the version of one service on a running portal, without a render:
+
+```bash
+scripts/set-service-version.sh --hosts <file with "<inventory host> <ssh target>" lines> collectory_version=6.3.1
+```
+
+It writes the `<SVC>_IMAGE` line (and the `-Dhttp.agent` version of its `JAVA_OPTS`) in the `.env` of each host that runs the service, then `docker compose pull` and `up -d --no-deps` only that service, and waits for its health. The other containers keep running untouched. Hosts without the service are skipped. **Set the same `var=value` in the inventory** (the toolkit's release, or the generated inventory): the next full deploy then renders the same image and environment and recreates nothing. If you don't, the next deploy writes the old version back.
+
 The Jenkins parameter `TEST_REDEPLOY` verifies the contract end-to-end: after a
 green deploy it seeds canary data, probes nginx availability every second,
 re-runs the playbooks without cleaning, and fails the build on any data loss,

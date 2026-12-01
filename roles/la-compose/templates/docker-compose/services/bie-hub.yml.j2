@@ -9,7 +9,7 @@
 {% set brand_gate = 'wait-for-branding' ~ (inst.suffix if inst.has_branding | default(true) else '') %}
 services:
   bie-hub{{ inst.suffix }}:
-    image: {% set svc_reg = bie_hub_registry | default(docker_registry | default('')) %}{{ svc_reg }}{% if svc_reg %}/{% endif %}ala-bie-hub:{{ bie_hub_version | default('latest') }}
+    image: ${BIE_HUB{{ inst.suffix | upper | replace('-', '_') }}_IMAGE:-{% set svc_reg = bie_hub_registry | default(docker_registry | default('')) %}{{ svc_reg }}{% if svc_reg %}/{% endif %}ala-bie-hub:{{ bie_hub_version | default('latest') }}}
     container_name: la_bie-hub{{ inst.suffix }}
     profiles: [app-core, full]
     extra_hosts: {{ docker_extra_hosts_dict | default({}) | to_json }}

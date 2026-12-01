@@ -9,7 +9,7 @@ services:
      # security updates (the legacy atlasoflivingaustralia/ala-sensitive-data-service:1.1.1-20210811-3
      # is on focal, which has no fixed libbrotli1). To go back to it, set sensitive_data_image to it
      # and sensitive_data_jar to /opt/atlas/ala-sensitive-data-service/ala-sensitive-data-server.jar.
-     image: {{ sensitive_data_image | default('livingatlases/ala-sensitive-data-service:1.1.1') }}
+     image: ${SENSITIVE_DATA_SERVICE_IMAGE:-{{ sensitive_data_image | default('livingatlases/ala-sensitive-data-service:1.1.1') }}}
      # Service port on the host's PRIVATE address only, like every other published port
      # (solr, the databases): a bare "port:port" binds 0.0.0.0, and Docker's NAT rules run
      # before ufw, so on a host with a public IP it was open to the internet. The Dropwizard

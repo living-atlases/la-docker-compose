@@ -3,7 +3,7 @@ services:
   mongodb:
     container_name: la_mongodb
     profiles: [dbs, core-auth, app-core, full]
-    image: mongo:7
+    image: ${MONGODB_IMAGE:-{{ mongodb_image | default('mongo:7.0.48') }}}
     extra_hosts: {{ docker_extra_hosts_dict | default({}) | to_json }}
     volumes:
       - la_mongodb-data:/data/db

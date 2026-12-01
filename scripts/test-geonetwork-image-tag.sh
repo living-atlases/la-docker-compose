@@ -37,7 +37,7 @@ run() {  # label, expected image (or FAIL), inventory host vars, extra args...
     "$(command -v python3)" "$repo/ala-install" "$hv" > "$tmp/inv.ini"
   rm -f "$tmp/out.yml"
   if "$ANSIBLE_PLAYBOOK" -i "$tmp/inv.ini" "$tmp/play.yml" -e out="$tmp/out.yml" "$@" > "$tmp/log" 2>&1; then
-    local got; got=$(sed -n 's/^ *image: *//p' "$tmp/out.yml")
+    local got; got=$(sed -n 's/^ *image: *//p' "$tmp/out.yml" | sed -E 's/^\$\{[A-Z0-9_]+:-(.*)\}$/\1/')
     if [ "$want" = FAIL ]; then echo "[FAIL] $label: rendered $got, want the guard to refuse it"; fail=1
     elif [ "$got" = "$want" ]; then echo "[PASS] $label -> $got"
     else echo "[FAIL] $label: want $want, got $got"; fail=1; fi

@@ -3,7 +3,7 @@ services:
   mysql:
     container_name: la_mysql
     profiles: [dbs, core-auth, app-core, full]
-    image: mysql:8.0-debian
+    image: ${MYSQL_IMAGE:-{{ mysql_image | default('mysql:8.0.46-debian') }}}
     extra_hosts: {{ docker_extra_hosts_dict | default({}) | to_json }}
     volumes:
       - la_mysql-data:/var/lib/mysql

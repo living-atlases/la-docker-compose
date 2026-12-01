@@ -4,7 +4,7 @@
 # (see README.md, "Dashboard"): this is the legacy war, as sds is to sensitive-data-service.
 services:
   dashboard:
-    image: {% set svc_reg = dashboard_registry | default(docker_registry | default('')) %}{{ svc_reg }}{% if svc_reg %}/{% endif %}dashboard:{{ dashboard_version | default('latest') }}
+    image: ${DASHBOARD_IMAGE:-{% set svc_reg = dashboard_registry | default(docker_registry | default('')) %}{{ svc_reg }}{% if svc_reg %}/{% endif %}dashboard:{{ dashboard_version | default('latest') }}}
     container_name: {{ dashboard_docker_host | default('la_dashboard') }}
     profiles: [app-core, full]
     extra_hosts: {{ docker_extra_hosts_dict | default({}) | to_json }}

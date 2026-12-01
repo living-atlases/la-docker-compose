@@ -246,6 +246,14 @@
         - only
         - docker-compose
 
+    # TASK-139: production refuses an image that resolves to latest (or to no tag), naming
+    # the inventory variable; elsewhere it warns. On the rendered files, before any pull.
+    - name: Check that the rendered images are pinned
+      ansible.builtin.include_tasks: check-image-pins.yml
+      tags:
+        - always
+        - docker-compose
+
     # Emit e2e-targets.json (inventory-driven public URL manifest) alongside the compose
     # output. Consumed by the e2e suite (Cypress) and scripts/verify-deployment.sh.
     - name: Generate e2e-targets.json manifest

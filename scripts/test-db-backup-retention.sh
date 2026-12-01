@@ -32,6 +32,8 @@ PG_IMAGE=postgres:17-alpine
 "$PY" - "$T" <<'PY' || { echo "[FAIL] the rendered db-backup.yml does not ask each job to clean up" >&2; exit 1; }
 import re, sys, jinja2, yaml
 from ansible.plugins.filter.core import FilterModule as Core
+import re
+_unwrap = lambda v: re.sub(r"^\$\{[A-Z0-9_]+:-(.*)\}$", r"\1", v)  # ${<SVC>_IMAGE:-ref} -> ref (TASK-130)
 out = sys.argv[1]
 e = jinja2.Environment(loader=jinja2.FileSystemLoader("roles/la-compose/templates/docker-compose/infrastructure"),
                        trim_blocks=True)
@@ -40,7 +42,7 @@ need = {"collectory_db_host_address": "mysql", "mongodb_root_username": "root", 
 
 def render(**v):
     service = yaml.safe_load(e.get_template("db-backup.yml.j2").render(need, **v))["services"]["db-backup"]
-    return service["image"], dict(x.split("=", 1) for x in service["environment"])
+    return _unwrap(service["image"]), dict(x.split("=", 1) for x in service["environment"])
 
 image, env = render()
 jobs = sorted(k[:4] for k in env if re.fullmatch(r"DB\d\d_TYPE", k))

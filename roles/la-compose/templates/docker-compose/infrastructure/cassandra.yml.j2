@@ -8,7 +8,7 @@
 {% set cassandra_ref = cassandra_image | default(('livingatlases/cassandra:' ~ cassandra_tag ~ '-brotli') if cassandra_tag in (cassandra_derived_versions | default(['3.11.19'])) else ('cassandra:' ~ cassandra_tag)) %}
 services:
   cassandra:
-    image: {{ cassandra_ref }}
+    image: ${CASSANDRA_IMAGE:-{{ cassandra_ref }}}
     container_name: la_cassandra
     profiles: [dbs, full]
     extra_hosts: {{ docker_extra_hosts_dict | default({}) | to_json }}
@@ -57,7 +57,7 @@ services:
       start_period: 120s
 
   cassandra-load-keyspace:
-    image: {{ cassandra_ref }}
+    image: ${CASSANDRA_IMAGE:-{{ cassandra_ref }}}
     container_name: la_cassandra_init
     profiles: [dbs, full]
     extra_hosts: {{ docker_extra_hosts_dict | default({}) | to_json }}

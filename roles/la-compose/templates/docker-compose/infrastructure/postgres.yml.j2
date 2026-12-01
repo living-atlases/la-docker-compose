@@ -15,7 +15,7 @@ services:
     # indexes stay valid across images (a Debian tag would change the collation under them).
     # Going back to an older tag once the extensions were updated means restoring the pre-deploy
     # dump, not just changing the tag. postgres_image overrides the whole reference.
-    image: {{ postgres_image | default('postgis/postgis:16-3.7-alpine') }}
+    image: ${POSTGRES_IMAGE:-{{ postgres_image | default('postgis/postgis:16-3.7-alpine') }}}
     extra_hosts: {{ docker_extra_hosts_dict | default({}) | to_json }}
     # password_encryption=md5: the geonetwork:3.4.4-postgres image bundles an old libpq (<10)
     # that cannot do SCRAM, which postgres 16 uses by default -> its createdb step fails with

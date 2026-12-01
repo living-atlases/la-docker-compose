@@ -4,7 +4,7 @@
 # Included when biocollect (its only consumer) or the pdfgen group is enabled.
 services:
   pdfgen:
-    image: {% set svc_reg = pdf_service_registry | default(docker_registry | default('')) %}{{ svc_reg }}{% if svc_reg %}/{% endif %}pdfgen:{{ pdf_service_version | default('latest') }}
+    image: ${PDFGEN_IMAGE:-{% set svc_reg = pdf_service_registry | default(docker_registry | default('')) %}{{ svc_reg }}{% if svc_reg %}/{% endif %}pdfgen:{{ pdf_service_version | default('latest') }}}
     container_name: {{ pdfgen_docker_host | default('la_pdfgen') }}
     profiles: [app-core, full]
     # wkhtmltopdf gets a bare file name and writes it here, and pdfgen then looks in storageDir.

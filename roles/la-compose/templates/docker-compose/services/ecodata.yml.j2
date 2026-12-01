@@ -2,7 +2,7 @@
 # Its config comes from the ala-install ecodata role (see generate-compose.yml).
 services:
   ecodata:
-    image: {% set svc_reg = ecodata_registry | default(docker_registry | default('')) %}{{ svc_reg }}{% if svc_reg %}/{% endif %}ecodata:{{ ecodata_version | default('latest') }}
+    image: ${ECODATA_IMAGE:-{% set svc_reg = ecodata_registry | default(docker_registry | default('')) %}{{ svc_reg }}{% if svc_reg %}/{% endif %}ecodata:{{ ecodata_version | default('latest') }}}
     container_name: {{ ecodata_docker_host | default('la_ecodata') }}
     profiles: [app-core, full]
     extra_hosts: {{ docker_extra_hosts_dict | default({}) | to_json }}

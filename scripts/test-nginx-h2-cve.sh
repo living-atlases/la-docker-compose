@@ -18,7 +18,7 @@ FIXED="1.30=1.30.7 1.31=1.31.9"
 
 v=${NGINX_VERSION_UNDER_TEST:-$(sed -n 's/^docker_nginx_version: *"\{0,1\}\([^"]*\)"\{0,1\} *$/\1/p' roles/la-compose/defaults/main.yml)}
 [ -n "$v" ] || { echo "FAIL: docker_nginx_version not found in roles/la-compose/defaults/main.yml"; exit 1; }
-grep -q 'image: nginx:{{ docker_nginx_version' roles/la-compose/templates/docker-compose/infrastructure/nginx.yml.j2 \
+grep -q 'image: ${NGINX_IMAGE:-nginx:{{ docker_nginx_version' roles/la-compose/templates/docker-compose/infrastructure/nginx.yml.j2 \
   || { echo "FAIL: nginx.yml.j2 no longer takes its tag from docker_nginx_version"; exit 1; }
 
 [[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "FAIL: docker_nginx_version=$v is not an exact X.Y.Z tag (pull policy missing keeps the old build)"; exit 1; }

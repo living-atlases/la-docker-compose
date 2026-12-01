@@ -8,7 +8,7 @@ services:
     # converge budget on the two hosts carrying it. Successor, same DBxx_ env contract:
     # nfrastack/db-backup (5.0.7 parses the variables below; 5.0.2 lacked two, noted further on).
     # PINNED on purpose -- `latest` is what let an upstream retirement redden CI.
-    image: nfrastack/db-backup:{{ db_backup_version | default('5.0.7') }}
+    image: ${DB_BACKUP_IMAGE:-nfrastack/db-backup:{{ db_backup_version | default('5.0.7') }}}
     extra_hosts: {{ docker_extra_hosts_dict | default({}) | to_json }}
     volumes:
       - ../db-backups:/backup

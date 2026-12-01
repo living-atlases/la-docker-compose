@@ -54,7 +54,7 @@ run() {  # label, expected image, inventory host vars, extra args...
   if ! "$ANSIBLE_PLAYBOOK" -i "$tmp/inv.ini" "$tmp/play.yml" -e out="$tmp/out.yml" "$@" > "$tmp/log" 2>&1; then
     echo "[FAIL] $label: render failed"; tail -20 "$tmp/log"; fail=1; return
   fi
-  local got; got=$(sed -n 's/^ *image: *//p' "$tmp/out.yml")
+  local got; got=$(sed -n 's/^ *image: *//p' "$tmp/out.yml" | sed -E 's/^\$\{[A-Z0-9_]+:-(.*)\}$/\1/')
   if [ "$got" = "$want" ]; then echo "[PASS] $label -> $got"
   else echo "[FAIL] $label: want $want, got $got"; fail=1; fi
   local ext; ext=$(sed -n 's/^ *STABLE_EXTENSIONS: *"\(.*\)"$/\1/p' "$tmp/out.yml")

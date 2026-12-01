@@ -10,13 +10,15 @@ command -v "$PY" >/dev/null || PY=python3
 "$PY" - <<'PY'
 import jinja2, yaml
 from ansible.plugins.filter.core import FilterModule as Core
+import re
+_unwrap = lambda v: re.sub(r"^\$\{[A-Z0-9_]+:-(.*)\}$", r"\1", v)  # ${<SVC>_IMAGE:-ref} -> ref (TASK-130)
 e = jinja2.Environment(loader=jinja2.FileSystemLoader("roles/la-compose/templates/docker-compose/infrastructure"),
                        trim_blocks=True)
 for f in ("to_json", "bool"):
     e.filters[f] = Core().filters()[f]
 
 def image(**v):
-    return yaml.safe_load(e.get_template("postgres.yml.j2").render(**v))["services"]["postgres"]["image"]
+    return _unwrap(yaml.safe_load(e.get_template("postgres.yml.j2").render(**v))["services"]["postgres"]["image"])
 
 fail = 0
 for label, got, want in [

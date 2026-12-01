@@ -16,7 +16,7 @@ services:
     # the distro's security updates: upstream keeps a vulnerable libbrotli1, CVE-2026-111497)
     # livingatlases/zookeeper:<version>-brotli. zookeeper_image overrides the whole reference;
     # zookeeper_derived_versions: [] turns the derived image off.
-    image: {{ zookeeper_image | default(('livingatlases/zookeeper:' ~ zookeeper_version ~ '-brotli') if (zookeeper_version | string) in (zookeeper_derived_versions | default(['3.9.7'])) else ('zookeeper:' ~ zookeeper_version)) }}
+    image: ${ZOOKEEPER_IMAGE:-{{ zookeeper_image | default(('livingatlases/zookeeper:' ~ zookeeper_version ~ '-brotli') if (zookeeper_version | string) in (zookeeper_derived_versions | default(['3.9.7'])) else ('zookeeper:' ~ zookeeper_version)) }}}
     extra_hosts: {{ docker_extra_hosts_dict | default({}) | to_json }}
     restart: unless-stopped
     expose:

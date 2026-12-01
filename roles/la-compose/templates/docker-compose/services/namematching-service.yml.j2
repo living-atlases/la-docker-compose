@@ -11,7 +11,7 @@ services:
      container_name: la_namematching_service
 {% endif %}
      profiles: [app-core, full]
-     image: {% set svc_reg = namematching_registry | default(docker_registry | default('')) %}{{ svc_reg }}{% if svc_reg %}/{% endif %}ala-namematching-server:{{ namematching_docker_tag | default('latest') }}
+     image: ${NAMEMATCHING_SERVICE_IMAGE:-{% set svc_reg = namematching_registry | default(docker_registry | default('')) %}{{ svc_reg }}{% if svc_reg %}/{% endif %}ala-namematching-server:{{ namematching_docker_tag | default('latest') }}}
 {% if namematching_service_replicas | int <= 1 %}
      # Service port on the host's PRIVATE address only, like every other published port
      # (solr, the databases): a bare "port:port" binds 0.0.0.0, and Docker's NAT rules run

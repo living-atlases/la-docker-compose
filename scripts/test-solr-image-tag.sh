@@ -39,7 +39,7 @@ run() {  # label, expected image, expect the report (yes/no), inventory host var
   if ! "$ANSIBLE_PLAYBOOK" -i "$tmp/inv.ini" "$tmp/play.yml" -e out="$tmp/out.yml" "$@" > "$tmp/log" 2>&1; then
     echo "[FAIL] $label: render failed"; tail -20 "$tmp/log"; fail=1; return
   fi
-  local got; got=$(sed -n 's/^ *image: *//p' "$tmp/out.yml")
+  local got; got=$(sed -n 's/^ *image: *//p' "$tmp/out.yml" | sed -E 's/^\$\{[A-Z0-9_]+:-(.*)\}$/\1/')
   python3 -c 'import sys,yaml; yaml.safe_load(open(sys.argv[1]))' "$tmp/out.yml" || { echo "[FAIL] $label: not valid YAML"; fail=1; }
   if [ "$got" != "$want" ]; then echo "[FAIL] $label: want $want, got $got"; fail=1; return; fi
   if [ "$report" = yes ] && ! grep -q "ships a log4j with Log4Shell" "$tmp/log"; then

@@ -19,7 +19,7 @@ set -u
 
 dump=${1:-}; keep=${2:-}
 [ -f "$dump" ] || { echo "usage: $0 <mysql-ALL-...sql.zst> [--keep]" >&2; exit 2; }
-image=${MYSQL_IMAGE:-mysql:8.0-debian}
+image=${MYSQL_IMAGE:-mysql:8.0.46-debian}  # the version infrastructure/mysql.yml.j2 runs
 name=la-restore-test-$$
 pass=$(openssl rand -hex 16)
 

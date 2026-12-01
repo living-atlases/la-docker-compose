@@ -5,7 +5,7 @@ services:
     container_name: la_species-list
     profiles: [app-core, full]
     extra_hosts: {{ docker_extra_hosts_dict | default({}) | to_json }}
-    image: {% set svc_reg = species_list_registry | default(docker_registry | default('')) %}{{ svc_reg }}{% if svc_reg %}/{% endif %}specieslist-webapp:{{ species_list_version | default('latest') }}
+    image: ${SPECIES_LIST_IMAGE:-{% set svc_reg = species_list_registry | default(docker_registry | default('')) %}{{ svc_reg }}{% if svc_reg %}/{% endif %}specieslist-webapp:{{ species_list_version | default('latest') }}}
     volumes:
       - {{ data_dir }}/specieslist-webapp:/data/specieslist-webapp
       # Bind-mount /var/log/tomcat9 because the bundled logback.xml hard-sets

@@ -6,7 +6,7 @@
 # reads a bundled lucene index + sensitivity XMLs and calls out to layers-service / species-lists.
 services:
   sds:
-    image: {% set svc_reg = sds_registry | default(docker_registry | default('')) %}{{ svc_reg }}{% if svc_reg %}/{% endif %}sds-webapp2:{{ sds_version | default('1.7.1') }}
+    image: ${SDS_IMAGE:-{% set svc_reg = sds_registry | default(docker_registry | default('')) %}{{ svc_reg }}{% if svc_reg %}/{% endif %}sds-webapp2:{{ sds_version | default('1.7.1') }}}
     container_name: {{ sds_docker_host | default('la_sds') }}
     profiles: [app-core, full]
     extra_hosts: {{ docker_extra_hosts_dict | default({}) | to_json }}

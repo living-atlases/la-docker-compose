@@ -34,7 +34,7 @@ services:
     # freeze the bundle and hand us cert-expiry reds in gatus a quarter later, which
     # is the opposite of what pinning is for. The var exists so a deployment that
     # wants a known bundle can ask for one; leave the default alone.
-    image: livingatlases/l-a-site-certs:{{ la_site_certs_version | default('latest') }}
+    image: ${CERTS_INIT_IMAGE:-livingatlases/l-a-site-certs:{{ la_site_certs_version | default('latest') }}}
     pull_policy: always
     container_name: la_certs-init
     profiles: [infra, core-auth, app-core, full]
@@ -58,7 +58,7 @@ services:
     # Pinned: cert-validator.sh runs openssl(1) from this image, and a silent upstream
     # re-push of :latest would change it under a deploy. 3.5.8 is the same digest
     # :latest resolves to today.
-    image: alpine/openssl:{{ alpine_openssl_version | default('3.5.8') }}
+    image: ${CERT_VALIDATOR_IMAGE:-alpine/openssl:{{ alpine_openssl_version | default('3.5.8') }}}
     container_name: la_cert-validator
     profiles: [infra, core-auth, app-core, full]
     extra_hosts: {{ docker_extra_hosts_dict | default({}) | to_json }}
@@ -96,7 +96,7 @@ services:
       net.ipv4.ip_local_port_range: "10240 65000"
     profiles: [infra, core-auth, app-core, full]
     extra_hosts: {{ docker_extra_hosts_dict | default({}) | to_json }}
-    image: nginx:{{ docker_nginx_version | default('1.25') }}
+    image: ${NGINX_IMAGE:-nginx:{{ docker_nginx_version | default('1.25') }}}
     ports:
       - "80:80"
       - "443:443"

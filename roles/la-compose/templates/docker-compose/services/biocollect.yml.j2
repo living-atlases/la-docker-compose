@@ -2,7 +2,7 @@
 # Its config comes from the ala-install biocollect role (see generate-compose.yml).
 services:
   biocollect:
-    image: {% set svc_reg = biocollect_registry | default(docker_registry | default('')) %}{{ svc_reg }}{% if svc_reg %}/{% endif %}biocollect:{{ biocollect_version | default('latest') }}
+    image: ${BIOCOLLECT_IMAGE:-{% set svc_reg = biocollect_registry | default(docker_registry | default('')) %}{{ svc_reg }}{% if svc_reg %}/{% endif %}biocollect:{{ biocollect_version | default('latest') }}}
     container_name: {{ biocollect_docker_host | default('la_biocollect') }}
     profiles: [app-core, full]
     extra_hosts: {{ docker_extra_hosts_dict | default({}) | to_json }}

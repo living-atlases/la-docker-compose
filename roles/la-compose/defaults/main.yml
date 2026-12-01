@@ -318,13 +318,83 @@ biocache_hub: ala-hub
 grouped_facets_json: grouped_facets_ala.json
 biocache_hub_tomcat_server_address: "0.0.0.0"
 
-# Docker image tags for namematching/SDS servers. The inventory pins these vars
-# to Debian apt-package versions (e.g. 1.2-SNAPSHOT+0~...), which are INVALID as
-# Docker tags. The livingatlases/ala-{namematching,sensitive-data}-server images
-# only publish a `latest` tag, so default to that. Override per-inventory if a
-# real tag is ever published.
+# Docker image tag for the namematching server. The inventory pins
+# namematching_service_version to a Debian apt-package version (e.g. 1.2-SNAPSHOT+0~...),
+# which is INVALID as a Docker tag, so the image has its own variable. The
+# livingatlases/ala-namematching-server image only publishes `latest`: ci/dev use it with a
+# warning, production refuses it (check-image-pins.yml) until it is pinned by digest, e.g.
+#   namematching_docker_tag: "latest@sha256:<digest of the image you tested>"
+# (sensitive_data_docker_tag used to sit here too; nothing read it: the template reads
+# sensitive_data_image.)
 namematching_docker_tag: "latest"
-sensitive_data_docker_tag: "latest"
+
+# ala-i18n, the i18n init container's image. It was `latest` hard-coded in the template.
+ala_i18n_version: "0.6.228"
+
+# Every image the compose templates pull (TASK-130, TASK-139). Each template writes
+#   image: ${<env>:-<the reference rendered from the inventory, as before>}
+# so the reference can be changed in the host's .env without a render
+# (scripts/set-service-version.sh) and a later deploy renders the same reference once the
+# inventory variable says the same. The compose config-hash is computed on the resolved
+# image, so wrapping it changes no running container.
+#   env   the .env variable. A data hub's copy reads <env without _IMAGE>_<HUB>_IMAGE (hub: true).
+#   var   the inventory variable that sets the version: what the production guard names and
+#         what set-service-version.sh tells the caller to set so the next deploy agrees.
+#   kind  tag (default): var is the tag; image: var is the whole reference; derived: the
+#         reference is computed from var (a version maps to another repository), so only a
+#         full deploy changes it.
+#   exempt  floating on purpose, with the reason: the guard does not judge it.
+# The test scripts/test-image-pins.sh walks every template against this table.
+docker_service_images:
+  - {env: ALERTS_IMAGE, var: alerts_version}
+  - {env: APIKEY_IMAGE, var: apikey_version}
+  - {env: BIE_HUB_IMAGE, var: bie_hub_version, hub: true}
+  - {env: BIE_INDEX_IMAGE, var: bie_index_version}
+  - {env: BIOCACHE_HUB_IMAGE, var: biocache_hub_version, hub: true}
+  - {env: BIOCACHE_SERVICE_IMAGE, var: biocache_service_version}
+  - {env: BIOCOLLECT_IMAGE, var: biocollect_version}
+  - {env: CAS_IMAGE, var: cas_version}
+  - {env: CAS_MANAGEMENT_IMAGE, var: cas_management_version}
+  - {env: COLLECTORY_IMAGE, var: collectory_version}
+  - {env: DASHBOARD_IMAGE, var: dashboard_version}
+  - {env: DATA_QUALITY_FILTER_SERVICE_IMAGE, var: data_quality_filter_service_version}
+  - {env: DOI_SERVICE_IMAGE, var: doi_service_version}
+  - {env: ECODATA_IMAGE, var: ecodata_version}
+  - {env: GEONETWORK_IMAGE, var: geonetwork_image_tag}
+  - {env: GEOSERVER_IMAGE, var: geoserver_image, kind: image}
+  - {env: IMAGE_SERVICE_IMAGE, var: image_service_version}
+  - {env: LOGGER_SERVICE_IMAGE, var: logger_version}
+  - {env: NAMEMATCHING_SERVICE_IMAGE, var: namematching_docker_tag}
+  - {env: PDFGEN_IMAGE, var: pdf_service_version}
+  - {env: LA_PIPELINES_IMAGE, var: la_pipelines_docker_tag}
+  - {env: REGIONS_IMAGE, var: regions_version, hub: true}
+  - {env: SDS_IMAGE, var: sds_version}
+  - {env: SDS_STATIC_HOME_IMAGE, var: sds_static_home_docker_tag}
+  - {env: SENSITIVE_DATA_SERVICE_IMAGE, var: sensitive_data_image, kind: image}
+  # spatial_hub_image_tag / spatial_service_image_tag, when set, win over the version.
+  - {env: SPATIAL_HUB_IMAGE, var: spatial_hub_version}
+  - {env: SPATIAL_SERVICE_IMAGE, var: spatial_service_version}
+  - {env: SPECIES_LIST_IMAGE, var: species_list_version}
+  - {env: USERDETAILS_IMAGE, var: user_details_version}
+  - {env: CASSANDRA_IMAGE, var: cassandra_version, kind: derived}
+  - {env: CLAMAV_IMAGE, var: clamav_image_tag}
+  - {env: DB_BACKUP_IMAGE, var: db_backup_version}
+  - {env: DOI_ELASTICSEARCH_IMAGE, var: doi_elasticsearch_version}
+  - {env: ECODATA_ELASTICSEARCH_IMAGE, var: ecodata_elasticsearch_version}
+  - {env: ELASTICSEARCH_IMAGE, var: elasticsearch_image, kind: image}
+  - {env: GATUS_IMAGE, var: gatus_version}
+  - {env: I18N_INIT_IMAGE, var: ala_i18n_version}
+  - {env: MAILHOG_IMAGE, var: mailhog_version}
+  - {env: MONGODB_IMAGE, var: mongodb_image, kind: image}
+  - {env: MYSQL_IMAGE, var: mysql_image, kind: image}
+  - {env: CERTS_INIT_IMAGE, var: la_site_certs_version,
+     exempt: "the l-a.site wildcard cert lasts ~90 days and is renewed into latest; a dated tag would let it expire"}
+  - {env: CERT_VALIDATOR_IMAGE, var: alpine_openssl_version}
+  - {env: NGINX_IMAGE, var: docker_nginx_version}
+  - {env: POSTFIX_IMAGE, var: postfix_version}
+  - {env: POSTGRES_IMAGE, var: postgres_image, kind: image}
+  - {env: SOLR_IMAGE, var: solr_image_tag}
+  - {env: ZOOKEEPER_IMAGE, var: zookeeper_version, kind: derived}
 
 # ============================================
 # Services Configuration

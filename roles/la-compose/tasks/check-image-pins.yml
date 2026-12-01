@@ -1,0 +1,62 @@
+---
+# No floating images in production (TASK-139). Runs on the RENDERED project, after
+# generate-compose.yml and before any pull/up, so it judges exactly what this host would
+# run: every *_version the templates read has been loaded by then (group- and hub-scoped
+# ones included), and only the files docker-compose.yml includes count.
+#
+# A service whose version variable never reached the host (wrong group, misspelled name:
+# logger read logger_service_version for months) renders `latest`, and with pull policy
+# `missing` each host can be on a different latest. In production that fails the deploy
+# naming the inventory variable; anywhere else it is a warning. Pin by tag, or by digest
+# for images that only publish latest (`latest@sha256:<digest>`).
+- name: "Image pins: list the images that resolve to latest or to no tag"
+  ansible.builtin.script: >-
+    image-pins.py {{ docker_compose_data_dir | quote }}
+    {{ docker_service_images | to_json | quote }}
+  args:
+    executable: python3
+  register: image_pins_raw
+  changed_when: false
+  tags:
+    - always
+    - docker-compose
+
+- name: "Image pins: split the exempt ones"
+  ansible.builtin.set_fact:
+    image_pins_floating: "{{ _all | rejectattr('exempt') | list }}"
+    image_pins_exempt: "{{ _all | selectattr('exempt') | list }}"
+  vars:
+    _all: "{{ image_pins_raw.stdout | from_json }}"
+  tags:
+    - always
+    - docker-compose
+
+- name: "Image pins: floating images (production refuses them)"
+  ansible.builtin.fail:
+    msg: |-
+      {{ 'Refusing to deploy' if _prod else 'WARN' }}: these images resolve to latest or to no tag, so
+      the version depends on when each host last pulled. Set the inventory variable to a tag
+      (or to <tag>@sha256:<digest> for an image that only publishes latest):
+      {% for i in image_pins_floating %}
+        {{ i.var or ('(no row in docker_service_images for ' ~ (i.env or 'a literal image') ~ ')') }}  ->  {{ i.ref }}  ({{ i.env or i.file }})
+      {% endfor %}
+  vars:
+    _prod: "{{ (la_env | default('ci')) == 'production' }}"
+  when:
+    - image_pins_floating | length > 0
+    - _prod | bool
+  tags:
+    - always
+    - docker-compose
+
+- name: "Image pins: floating images (warning outside production)"
+  ansible.builtin.debug:
+    msg: >-
+      WARN: floating images, refused when la_env=production:
+      {% for i in image_pins_floating %}{{ i.var or i.env or i.file }} -> {{ i.ref }}{{ '; ' if not loop.last }}{% endfor %}
+  when:
+    - image_pins_floating | length > 0
+    - (la_env | default('ci')) != 'production'
+  tags:
+    - always
+    - docker-compose
