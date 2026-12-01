@@ -1087,7 +1087,7 @@
           - '"CASSANDRA_CLUSTER_NAME: \"ALA\"" in tc15_own'
           - '"MAX_HEAP_SIZE: \"12g\"" in tc15_own'
           - '"HEAP_NEWSIZE: \"800m\"" in tc15_own'
-          - '"image: livingatlases/cassandra:3.11.19-brotli" in tc15_own'
+          - '"image: ${CASSANDRA_IMAGE:-livingatlases/cassandra:3.11.19-brotli}" in tc15_own'
           - '"ala-cluster" not in tc15_own'
         msg: "FAIL TC15b: cluster name or heap are fixed in cassandra.yml.j2; a node with data cannot be moved in."
 
