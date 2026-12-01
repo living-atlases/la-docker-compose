@@ -1,0 +1,40 @@
+// Fast lane (TASK-136): the host-free checks on every push, in ~10 min.
+//
+// The full job (Jenkinsfile) wipes the three CI hosts and redeploys, ~3.5 h, and
+// runs these same checks only at its start. This job touches no host, no
+// inventory and nothing under $HOME/ala-install-docker-tests: the checkout, the
+// ala-install submodule and the agent's own docker are enough. All the work is
+// in scripts/ci-fast-lane.sh, so a local run is the same run.
+//
+// Job setup: Pipeline from SCM, this repo, branch main, script path
+// Jenkinsfile.fast. The pollSCM trigger below registers on the first build.
+
+pipeline {
+    agent any
+
+    options {
+        disableConcurrentBuilds()
+        timestamps()
+        ansiColor('xterm')
+        // Measured ~6-8 min warm; a run past this is hung, not slow.
+        timeout(time: 20, unit: 'MINUTES')
+        buildDiscarder(logRotator(numToKeepStr: '100'))
+    }
+
+    triggers {
+        pollSCM('H/5 * * * *')
+    }
+
+    stages {
+        stage('Fast checks') {
+            steps {
+                sh 'bash scripts/ci-fast-lane.sh --venv "$WORKSPACE/.venv-molecule" --logs "$WORKSPACE/run-tests-logs" -j 4'
+            }
+            post {
+                always {
+                    archiveArtifacts artifacts: 'run-tests-logs/*.log', allowEmptyArchive: true
+                }
+            }
+        }
+    }
+}
