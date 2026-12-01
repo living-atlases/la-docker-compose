@@ -523,6 +523,13 @@
         "roles/la-compose/tasks/*.yml"
       ],
       "run": "bash scripts/test-secret-file-modes.sh"
+    },
+    {
+      "match": [
+        "roles/la-compose/files/image-pins.py",
+        "roles/la-compose/tasks/check-image-pins.yml"
+      ],
+      "run": "VENV_MOLECULE=.venv-molecule ANSIBLE_PLAYBOOK=.venv-molecule/bin/ansible-playbook bash scripts/test-image-pins.sh"
     }
   ],
   "ignore": [
