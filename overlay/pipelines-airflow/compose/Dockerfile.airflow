@@ -2,11 +2,13 @@
 # Adds the providers the DAGs import + docker CLI (to `docker exec la_pipelines`).
 #
 # Published and versioned so a deploy pulls it instead of building it on the host
-# (10 min per deploy in #551). The tag is airflow_overlay_image_version in
-# roles/la-compose/defaults/main.yml: <AIRFLOW_VERSION>-<revision of this file>.
-# Any edit here needs a new revision, a published tag and the hash in
-# scripts/test-airflow-overlay-image.sh, which goes red otherwise. Build it with:
-#   docker build -f Dockerfile.airflow -t <repo>:2.10.3-1 .
+# (10 min per deploy in #551): livingatlases/la-airflow-overlay:<version>, built by
+# la-docker-images from its services/la-airflow-overlay/Dockerfile (the same steps, plus
+# that repo's generic distro-update and CA-distrust scripts). This file is the host-build
+# fallback la-compose uses while airflow_overlay_image_repo is empty. The version is
+# airflow_overlay_image_version in roles/la-compose/defaults/main.yml:
+# <AIRFLOW_VERSION>-<revision>. Any change here goes to la-docker-images too, with a new
+# revision; scripts/test-airflow-overlay-image.sh goes red otherwise.
 # The overlay code (sitecustomize.py, pa_local_compute.py, seed.sh, variables) is NOT
 # in the image: it is mounted from the host at /opt/overlay, so it changes without a
 # new tag. Only the base, the docker CLI and the Python providers live here.

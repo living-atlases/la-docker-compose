@@ -29,11 +29,15 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
 # --- 5. drift guard ----------------------------------------------------------------
-# When Dockerfile.airflow changes, bump airflow_overlay_image_version in
-# roles/la-compose/defaults/main.yml, publish the new tag, then update both lines here.
-DOCKERFILE_SHA256=a370b430798a465180535716a47fefdca12e1583c2ebe7bd7c1917455821364b
+# When Dockerfile.airflow changes, make the same change in la-docker-images
+# (services/la-airflow-overlay/Dockerfile), bump the version there and in
+# airflow_overlay_image_version (roles/la-compose/defaults/main.yml), publish the new tag,
+# then update both lines here.
+DOCKERFILE_SHA256=a909018a993d2c349666dc169b9e19169dd65ad009ebc4114a4713c69a89b3e0
 DOCKERFILE_VERSION=2.10.3-1
-got_sha="$(sha256sum overlay/pipelines-airflow/compose/Dockerfile.airflow | cut -d' ' -f1)"
+# Comments and blank lines are left out: they change no layer, so they need no new tag.
+got_sha="$(grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' overlay/pipelines-airflow/compose/Dockerfile.airflow |
+  sha256sum | cut -d' ' -f1)"
 got_version="$("$PY" -c 'import yaml,sys; print(yaml.safe_load(open(sys.argv[1]))["airflow_overlay_image_version"])' \
   roles/la-compose/defaults/main.yml 2>/dev/null || echo MISSING)"
 [ "$got_version" = "$DOCKERFILE_VERSION" ] ||

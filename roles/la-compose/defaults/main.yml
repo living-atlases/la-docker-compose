@@ -309,7 +309,9 @@ bie_offline_seed_collection: bie-b
 use_airflow: false
 airflow_docker_host: la_airflow
 airflow_port: 8080
-# The overlay's Airflow image (overlay/pipelines-airflow/compose/Dockerfile.airflow).
+# The overlay's Airflow image: livingatlases/la-airflow-overlay, built and published by
+# la-docker-images (services/la-airflow-overlay/Dockerfile; the host-build fallback is
+# overlay/pipelines-airflow/compose/Dockerfile.airflow).
 # With a repo the deploy pulls <repo>:<version> and builds nothing on the host; empty,
 # it falls back to `up --build` on the host (~10 min per deploy). The version is
 # <AIRFLOW_VERSION>-<Dockerfile revision>; scripts/test-airflow-overlay-image.sh pins it
