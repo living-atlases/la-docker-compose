@@ -10,8 +10,99 @@ edit by hand, write the notes in the annotated tag instead.
 
 ## Unreleased
 
+Nothing yet.
+
+<a name="v1.16.0"></a>
+
+## v1.16.0 - 2026-12-01
+
+**service images through the .env, no floating images in production, and a CI that runs every test**
+
+Validated by build #559 (la-docker-compose-tests) on this exact commit
+(2b9a86d), SUCCESS in 200 min, 2026-12-01 18:28 UTC. CLEAN_MACHINE and
+FORCE_REDEPLOY on the three hosts of the default topology, with the medium
+dataset ingested and GATUS_ALL_BLOCKING=true.
+
+What #559 proved:
+  - Unit tests: scripts/run-tests.sh, 109 passed, 0 failed, 1042 s, plus
+    molecule unit and multihub.
+  - Gatus Deep checks: GATE-PASSED (10/10)
+  - Gatus Deep + Data checks: GATE-PASSED (15/15)
+  - Gatus all endpoints: GATE-PASSED (139/139)
+  - Airflow ingest E2E: 2099 records in biocache-service and in data hub dh1.
+  - BIE taxonomy import: 53 documents live, /search?q=Acacia returns 3.
+  - Cypress: all specs passed (107 tests, 100 passing, 7 pending), and the
+    spatial Playwright suite 6 passed. 106 passing, 0 failing in JUnit.
+  - Trivy: no known-exploited CVEs in the running images.
+  - ca-distrust: OK (0 trusting on all three hosts, 8 exempt with reason).
+  - Replica failover bench: CHECK OK.
+  - The files with passwords (.env, .env-custom, mysql.yml, alerts.yml,
+    geoserver.yml, geonetwork.yml, oidc-services.js) are 0600 on the hosts
+    and compose reads them.
+
+Image versions without a render (TASK-130, TASK-139, TASK-131). Every
+service template writes image: ${<SVC>_IMAGE:-<the inventory reference>},
+so a version can change in the .env without re-rendering:
+scripts/set-service-version.sh <var>=<value> writes that line on each host,
+pulls and recreates only that service and waits for its health. With
+la_env=production a service whose image resolves to latest or to no tag
+fails the deploy and names the inventory variable; mysql, mongo and
+ala-i18n get fixed tags. docker_recreate_services=a,b applies a changed
+service in production, where the deploy otherwise runs --no-recreate, in
+the role and in the fast deploy alike.
+
+Airflow overlay from a published image (TASK-135): the deploy pulls
+livingatlases/la-airflow-overlay:2.10.3-1 instead of building it on the
+pipelines host, and a failed overlay now marks the build UNSTABLE instead
+of passing unseen. airflow_overlay_image_repo: "" keeps the host build.
+
+nginx vhosts in two tasks per call (TASK-133): a local nginx_vhost role
+with ala-install's name and variables replays each call in memory and
+writes the files at three points. 2159 vhost task headers become 60 plus
+27 flush tasks; the nginx/ and gatus/ trees are identical byte for byte in
+five topologies.
+
+One runner for every test (TASK-137): scripts/run-tests.sh finds
+scripts/test-*.sh by glob, runs them in parallel except those tagged
+serial, and the CI calls it instead of a hand-kept list that had left 28
+tests unrun. A fast lane without hosts (Jenkinsfile.fast, TASK-136) runs
+the host-free checks on every push.
+
+Security:
+  - Files with passwords are 0600, not world-readable; an existing
+    .env-custom is brought to 0600; the deploy-failure dump in /tmp is
+    written with umask 077 (TASK-138).
+  - certs-init leaves the l-a.site private key 0600.
+  - GeoServer on the official OSGeo image 2.28.6, with the CVE-2026-129243
+    chain refused at nginx (fails closed) (TASK-124).
+  - Elasticsearch 8.19.26 by default (Java4Shell, CVE-2026-114938);
+    postgis 16-3.7-alpine, PostgreSQL 16.16 (CVE-2026-116331); the derived
+    cassandra 3.11.19-brotli image.
+  - nginx bounds the species web service page sizes; JVMs exit on
+    OutOfMemoryError.
+
+Not proven by #559:
+  - A deploy over an existing portal fixing a 0644 .env (TASK-138 AC2): a
+    clean build starts with no old file. It needs a build without
+    CLEAN_MACHINE.
+  - The timing targets of TASK-130, TASK-133 and TASK-135 are measured on
+    #559 afterwards.
+  - The hot redeploy test (TEST_REDEPLOY) was not run.
+  - sds-static-home stays in SKIP_SERVICES and the e2e stages stay
+    non-blocking (E2E_BLOCKING=false).
+
+### Commits (34 since v1.15.0)
+
+<details>
+<summary>All 34 commits, by type</summary>
+
 #### Features
 
+- **la-compose**: nginx vhosts in two tasks per call, not one per fragment ([2b9a86d](https://github.com/living-atlases/la-docker-compose/commit/2b9a86da61b61175ba4f49198c2f1a1b9f4f9f68))
+- **la-compose**: Airflow overlay pulls livingatlases/la-airflow-overlay by default ([becc56b](https://github.com/living-atlases/la-docker-compose/commit/becc56be8eded80492bd0ccedc2f9a702b2b0e07))
+- **la-compose**: docker_recreate_services applies a changed service in production ([6b2e5af](https://github.com/living-atlases/la-docker-compose/commit/6b2e5afa2d73793a0d802373d609105d2d39342f))
+- **la-compose**: image references read from the .env; production refuses floating images ([73708f4](https://github.com/living-atlases/la-docker-compose/commit/73708f4e15dfe30dc3bf1874bb8a832ebe58d4ba))
+- **la-compose**: Airflow overlay from a published image; failures mark the build UNSTABLE ([69a40b5](https://github.com/living-atlases/la-docker-compose/commit/69a40b5ec81d14b7084fe7118c5b259038dc037a))
 - **la-compose**: GeoServer on the official OSGeo image, 2.28.6 ([68c4391](https://github.com/living-atlases/la-docker-compose/commit/68c4391dab9abf9d465ea1079f7fd70fcd4bf820))
 - **la-compose**: refuse the GeoServer CVE-2026-129243 chain at nginx ([af78708](https://github.com/living-atlases/la-docker-compose/commit/af7870801e197c4a906db56656b4babc0aa5594f))
 - **la-compose**: bound the species web service page sizes at nginx ([342809e](https://github.com/living-atlases/la-docker-compose/commit/342809eb3bdca74e5d0d391943ef0a869b45d65a))
@@ -19,12 +110,42 @@ edit by hand, write the notes in the annotated tag instead.
 
 #### Fixes
 
+- **la-compose**: review of the image-version and recreate work ([cc6500b](https://github.com/living-atlases/la-docker-compose/commit/cc6500b04426fc997446cedf438e1b0206db1ebe))
+- **la-compose**: files with passwords are 0600, not world-readable ([e0a9c64](https://github.com/living-atlases/la-docker-compose/commit/e0a9c645f0dde99e13373f8a1910b2d8ab337b24))
+- **la-compose**: certs-init leaves the l-a.site private key 0600 ([c03007b](https://github.com/living-atlases/la-docker-compose/commit/c03007b9833c48c3632c1e6d4d95a03d834bd721))
+- **la-compose**: Elasticsearch 8.19.26 by default for Java4Shell (CVE-2026-114938) ([71ca469](https://github.com/living-atlases/la-docker-compose/commit/71ca46975625a327c714d395d6d85f26f8a4bd87))
+- **la-compose**: safe GeoServer and ZooKeeper defaults without inventory pins ([b45824c](https://github.com/living-atlases/la-docker-compose/commit/b45824cd4c940d57c4c2fb0f7d62194c7e639522))
+- **postgres**: postgis/postgis:16-3.7-alpine, PostgreSQL 16.16 (CVE-2026-116331) ([1523f27](https://github.com/living-atlases/la-docker-compose/commit/1523f27f506aaca7da7cf34f462849a9594859ed))
+- **la-compose**: a kartoza-era GeoServer tag resolves to its release (#553) ([d914c71](https://github.com/living-atlases/la-docker-compose/commit/d914c717dd4f7d1042bf83d1c1f3a78afe4d33c3))
+- **cassandra**: use the derived 3.11.19-brotli image for portals on 3.11.19 ([fd49e22](https://github.com/living-atlases/la-docker-compose/commit/fd49e22656ddc76ec911added28fbef2e84ce415))
 - **la-compose**: refuse a GeoServer extension zip that is not one ([51f623e](https://github.com/living-atlases/la-docker-compose/commit/51f623e1abd303bf76f70f74ba11e5878f0fce28))
 - **la-compose**: GeoServer CVE block fails closed ([29f3613](https://github.com/living-atlases/la-docker-compose/commit/29f36131ab2838139d6639a6f31a2a00a1f81e97))
 
 #### Tests and CI
 
+- fast lane leaves the docker tests to the full job ([a698aa7](https://github.com/living-atlases/la-docker-compose/commit/a698aa78b9fdb5297a8f5a628f41be054baba990))
+- fast lane says what ran when a timeout kills it ([0afb19a](https://github.com/living-atlases/la-docker-compose/commit/0afb19adba07f03aaf378fdbf974d1ce97e3c62b))
+- recreate-drifted-services wiring now lives in tasks/recreate-drifted.yml ([6a1b61e](https://github.com/living-atlases/la-docker-compose/commit/6a1b61ed625b991ee054d4cfb00c78499d15a874))
+- **molecule**: TC15 reads the cassandra image through ${CASSANDRA_IMAGE:-...} ([89c333e](https://github.com/living-atlases/la-docker-compose/commit/89c333e1022e482e6195607141f101e8f3f1bf4f))
+- Jenkinsfile.fast timeout comment carries the measured time ([9f3a101](https://github.com/living-atlases/la-docker-compose/commit/9f3a101a5e0529d4a9798790fbb6d93a0ed3c2b4))
+- Jenkinsfile.fast checks the repo out itself, for an inline job ([595dc24](https://github.com/living-atlases/la-docker-compose/commit/595dc2420ae8d9c59dc4a8211279497916ca7c21))
+- fast lane without hosts, for every push (Jenkinsfile.fast) ([1a19494](https://github.com/living-atlases/la-docker-compose/commit/1a19494c77908a6a2d8299a6ad955ad4db929d2f))
+- **ci**: one runner for every scripts/test-*.sh ([9b25aac](https://github.com/living-atlases/la-docker-compose/commit/9b25aac3c30f2b358dd1699d90554d3742929165))
+- e2e: explore-your-area checks its probe taxon, not the whole neighbourhood (#552) ([05513b5](https://github.com/living-atlases/la-docker-compose/commit/05513b5a8fd9c3e09ea771b95a780c48c5f66aa4))
 - **multihub**: TC23 renders geoserver with geoserver_image ([08f0035](https://github.com/living-atlases/la-docker-compose/commit/08f0035fc4ae4372a7a2c91265f0f1dc19463a30))
+
+#### Documentation
+
+- **airflow-overlay**: the image is built by la-docker-images; drift hash ignores comments ([ea8730e](https://github.com/living-atlases/la-docker-compose/commit/ea8730e8f0a8e9f42e6fb826801edf85cafb1025))
+- **changelog**: v1.15.0 ([df41699](https://github.com/living-atlases/la-docker-compose/commit/df4169983f81276726f18efb66721e67ffed6850))
+
+#### Maintenance
+
+- **andon**: Jenkinsfile.fast and Dockerfile.airflow map to their tests ([8c1f344](https://github.com/living-atlases/la-docker-compose/commit/8c1f3442da39f165150d87d788f2af263372e881))
+- **andon**: image-pins.py and check-image-pins.yml map to test-image-pins.sh ([caeb520](https://github.com/living-atlases/la-docker-compose/commit/caeb520156e51a63798fdc6d2cb796375ecf4033))
+- **andon**: map test-bie-index-arg-bounds.sh to its check ([9ae7f83](https://github.com/living-atlases/la-docker-compose/commit/9ae7f83cbfa7a6d636f104b40664be814fca2038))
+
+</details>
 
 <a name="v1.15.0"></a>
 
