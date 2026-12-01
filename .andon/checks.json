@@ -526,6 +526,19 @@
     },
     {
       "match": [
+        "Jenkinsfile.fast",
+        "scripts/ci-fast-lane.sh"
+      ],
+      "run": "bash scripts/test-ci-fast-lane.sh && bash scripts/check-jenkinsfile.sh Jenkinsfile.fast"
+    },
+    {
+      "match": [
+        "overlay/pipelines-airflow/compose/Dockerfile.airflow"
+      ],
+      "run": "bash scripts/test-airflow-overlay-image.sh"
+    },
+    {
+      "match": [
         "roles/la-compose/files/image-pins.py",
         "roles/la-compose/tasks/check-image-pins.yml"
       ],
