@@ -60,6 +60,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("log")
     ap.add_argument("--top", type=int, default=15)
+    ap.add_argument("--by-role", action="store_true",
+                    help="add task headers and minutes per role (the part before ' : ')")
     args = ap.parse_args()
     tasks, spans = parse(args.log)
     for phase in ("deploy", "redeploy"):
@@ -74,6 +76,15 @@ def main():
         print(f"== {phase}: playbook {wall}, {len(rows)} task headers")
         for name, secs in sorted(agg.items(), key=lambda x: -x[1])[: args.top]:
             print(f"{secs / 60:7.1f}  {name}")
+        if args.by_role:
+            roles = defaultdict(lambda: [0, 0.0])
+            for name, start, end, _ in rows:
+                role = name.split(" : ", 1)[0] if " : " in name else "(play)"
+                roles[role][0] += 1
+                roles[role][1] += (end - start).total_seconds()
+            print(f"-- {phase} by role: task headers, minutes")
+            for role, (n, secs) in sorted(roles.items(), key=lambda x: -x[1][1])[: args.top]:
+                print(f"{n:7d} {secs / 60:7.1f}  {role}")
 
 
 if __name__ == "__main__":

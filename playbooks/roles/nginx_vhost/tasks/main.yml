@@ -1,0 +1,69 @@
+---
+# la-compose's nginx_vhost: the same vhosts as ala-install's role, in two tasks per call.
+#
+# Every ala-install service role ends with `include_role: nginx_vhost`, and la-compose
+# calls it directly for a few more vhosts. ala-install's role builds each vhost on disk,
+# one task per fragment, per path and per host: 2670 of the 5286 tasks of build #551 and
+# 9.5 of its minutes. This role answers to the same name and takes the same variables, so
+# none of those calls changes. Ansible looks for roles in the `roles/` next to the playbook
+# before ANSIBLE_ROLES_PATH, so every play of playbooks/ gets this one, while ala-install's
+# own playbooks (the VM leg of a hybrid ansiblew run) keep theirs.
+#
+# What it does instead of writing files: it renders the role's own templates
+# (ala-install/ansible/roles/nginx_vhost/templates, read in place, never copied) into an
+# in-memory picture of what the role would have left on disk -- the fragment directories,
+# the assembled .conf, conf.d, the sites-enabled links, the gatus check on the gatus host
+# -- in the same order and with the same rules (templates/nginx_vhost_call.j2). Nothing
+# is written here. roles/la-compose/tasks/nginx-vhost-flush.yml writes it out, a handful
+# of looped tasks per host, at the points of generate-compose.yml where the files must
+# exist. The defaults are ala-install's (defaults/main.yml is a link to them).
+#
+# Not implemented, and refused rather than ignored (the call fails naming the variable):
+# nginx_load_balancing, nginx_cache, nginx_auth_pam_shadow and copy_https_certs_from_local.
+# None is set by any la-compose inventory.
+#
+# Tags: nginx_vhost only. ala-install's role also tags its gatus task `gatus`; here the
+# gatus check comes out of the same task as the vhost, and a `--skip-tags gatus` would
+# take the vhosts with it. So `--tags gatus` alone no longer rewrites the gatus checks.
+
+# The facts ala-install's role leaves behind, set before rendering as it does: a later
+# call (and the templates of this one) read them. A key that role sets only under a
+# condition is omitted otherwise, so no fact appears that the role would not have set.
+# ssl_cert_filepath/ssl_key_filepath are left out: only VM roles read them.
+- name: set the facts nginx_vhost sets before it renders
+  ansible.builtin.set_fact:
+    vhost_required: true
+    ssl: "{{ ssl | default(false) }}"
+    force_https: "{{ force_https | default(false) }}"
+    copy_https_certs_from_local: "{{ copy_https_certs_from_local | default(false) }}"
+    aws_elb_healthcheck_default: "{{ aws_elb_healthcheck_default | default(false) }}"
+    context_path: "{{ '/' if (context_path is not defined or (context_path | trim == '')) else omit }}"
+    vfragments_suffix: "{{ ('-' ~ appname) if (vhost_with_appname_conf | bool) else '' }}"
+    webserver_extra_servernames: >-
+      {{ [] if (webserver_extra_servernames is not defined or (webserver_extra_servernames | trim == '')) else omit }}
+    nginx_paths: >-
+      {{ [{'path': context_path | default('/', True),
+           'is_proxy': true,
+           'use_cache': false,
+           'proxy_pass': 'http://' ~ (nginx_upstream_host | default('127.0.0.1')) ~ ':'
+                         ~ (tomcat_server_port | default('8080', True))
+                         ~ (context_path | default('/', True))}]
+         if (nginx_paths is not defined or (nginx_paths | trim == '')) else omit }}
+    nginx_tls_v1_3_enabled: >-
+      {{ false if (ansible_os_family | default('') == 'Debian' and ansible_distribution_version | default('') in ['14.04', '16.04'])
+         else (true if (ansible_os_family | default('') == 'Debian'
+                        and ansible_distribution_version | default('') in ['18.04', '20.04', '22.04', '24.04'])
+         else omit) }}
+  tags:
+    - nginx_vhost
+
+# One lookup renders the whole call; the role's closing set_facts ride along.
+- name: render the vhost into the pending nginx files
+  ansible.builtin.set_fact:
+    nginx_vhost_render_state: "{{ lookup('ansible.builtin.template', 'nginx_vhost_call.j2', convert_data=False) | from_json }}"
+    nginx_paths: ''
+    vfragments_suffix: ''
+    ala_default_vhost: >-
+      {{ false if ((aws_elb_healthcheck_default | bool) or (nginx_default_vhost_required | bool)) else omit }}
+  tags:
+    - nginx_vhost

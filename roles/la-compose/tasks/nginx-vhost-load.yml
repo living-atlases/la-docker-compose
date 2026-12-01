@@ -1,0 +1,33 @@
+---
+# Start the in-memory vhost picture of la-compose's nginx_vhost (playbooks/roles/nginx_vhost,
+# written out by nginx-vhost-flush.yml).
+#
+# A run that renders every vhost starts from nothing: every call of the run puts its own
+# fragments back, and what no call puts back is gone (ala-install's role, writing to
+# vhost_fragments/, kept it forever). A run limited with --tags repeats only some calls,
+# so it starts from the fragments the last run kept, as ala-install's role did from
+# vhost_fragments/; otherwise a vhost shared by several services would lose the
+# locations of the ones the run did not repeat.
+- name: "nginx vhosts: read the fragments the last run kept"
+  ansible.builtin.slurp:
+    src: "{{ nginx_vhost_fragments_file }}"
+  register: nginx_vhost_fragments_kept
+  failed_when: false
+  become: true
+  when: not (nginx_full_vhost_run | default(false) | bool)
+  tags:
+    - always
+
+- name: "nginx vhosts: start the picture"
+  ansible.builtin.set_fact:
+    nginx_vhost_render_state:
+      frags: >-
+        {{ (nginx_vhost_fragments_kept.content | b64decode | from_json)
+           if (nginx_vhost_fragments_kept.content is defined) else {} }}
+      files: {}
+      links: {}
+      absent: []
+      dirs: {}
+      remote: {}
+  tags:
+    - always

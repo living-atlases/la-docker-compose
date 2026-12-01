@@ -1,0 +1,111 @@
+---
+# Write out what the nginx_vhost calls since the last flush left pending
+# (playbooks/roles/nginx_vhost: la-compose's nginx_vhost, which renders each vhost in
+# memory instead of one task per fragment). generate-compose.yml includes this wherever
+# the vhost files must already be on disk: before the server names nginx loads are read,
+# before nginx is started, and after the cross-host stubs.
+#
+# Also keeps the fragments (nginx_vhost_fragments_file) for the next run: a run limited
+# with --tags does not repeat every call, and a vhost shared by several services must
+# still come out whole. A run that renders every vhost starts from nothing instead
+# (load-nginx-vhost-fragments.yml), so nothing stale survives it.
+- name: "nginx vhosts: create the directories the vhosts need"
+  ansible.builtin.file:
+    path: "{{ item.key }}"
+    state: directory
+    mode: "{{ item.value.mode }}"
+    owner: "{{ item.value.owner | default(omit, true) }}"
+    group: "{{ item.value.group | default(omit, true) }}"
+    force: true
+    follow: true
+  become: true
+  loop: "{{ nginx_vhost_render_state.dirs | default({}) | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  tags:
+    - always
+
+- name: "nginx vhosts: remove what nginx_vhost removes"
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  become: true
+  loop: "{{ nginx_vhost_render_state.absent | default([]) }}"
+  tags:
+    - always
+
+- name: "nginx vhosts: write the vhosts and their conf.d files"
+  ansible.builtin.copy:
+    dest: "{{ item.key }}"
+    content: "{{ item.value.content }}"
+    mode: "{{ item.value.mode | default(omit, true) }}"
+  become: true
+  loop: "{{ nginx_vhost_render_state.files | default({}) | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  tags:
+    - always
+
+- name: "nginx vhosts: enable them in sites-enabled"
+  ansible.builtin.file:
+    src: "{{ item.value }}"
+    dest: "{{ item.key }}"
+    state: link
+  become: true
+  loop: "{{ nginx_vhost_render_state.links | default({}) | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  tags:
+    - always
+
+# The checks go to the gatus host, the one that reads them (ala-install's role delegates
+# the same way). No mode, as its template has none: the file takes the umask of the
+# user that writes it on the gatus host, as before.
+- name: "nginx vhosts: write their gatus checks on the gatus host"  # noqa: risky-file-permissions
+  ansible.builtin.copy:
+    dest: "{{ item.1.key }}"
+    content: "{{ item.1.value }}"
+  become: true
+  delegate_to: "{{ item.0.key }}"
+  loop: >-
+    {%- set out = [] -%}
+    {%- for host, files in (nginx_vhost_render_state.remote | default({})).items() -%}
+      {%- for path, content in files.items() -%}
+        {%- set _ = out.append([{'key': host}, {'key': path, 'value': content}]) -%}
+      {%- endfor -%}
+    {%- endfor -%}
+    {{ out }}
+  loop_control:
+    label: "{{ item.0.key }}:{{ item.1.key }}"
+  tags:
+    - always
+
+# Only when there are fragments: a host whose vhosts are all fast mode, or one that
+# renders none (no nginx_conf_dir at all), has nothing to keep, and a file left from
+# before would hand stale fragments to the next limited run.
+- name: "nginx vhosts: keep the fragments for a run limited with --tags"
+  ansible.builtin.copy:
+    dest: "{{ nginx_vhost_fragments_file }}"
+    content: "{{ nginx_vhost_render_state.frags | to_json }}"
+    mode: '0600'
+  become: true
+  when: nginx_vhost_render_state.frags | default({}) | length > 0
+  tags:
+    - always
+
+- name: "nginx vhosts: no fragments, nothing kept"
+  ansible.builtin.file:
+    path: "{{ nginx_vhost_fragments_file }}"
+    state: absent
+  become: true
+  when: nginx_vhost_render_state.frags | default({}) | length == 0
+  tags:
+    - always
+
+- name: "nginx vhosts: nothing left pending"
+  ansible.builtin.set_fact:
+    nginx_vhost_render_state: >-
+      {{ {'frags': nginx_vhost_render_state.frags | default({}),
+          'files': {}, 'links': {}, 'absent': [], 'dirs': {}, 'remote': {}} }}
+  tags:
+    - always

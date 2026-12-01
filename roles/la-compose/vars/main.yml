@@ -24,6 +24,10 @@ nginx_conf_path: /etc/nginx/conf.d
 # caeria en la rama de VM y apuntaria a {{ nginx_conf_dir }}/conf.d, que dentro del
 # contenedor no existe.
 nginx_include_prefix: /etc/nginx/conf.d
+# Fragmentos de los vhosts que guarda el nginx_vhost de la-compose
+# (playbooks/roles/nginx_vhost) para la siguiente ejecucion con --tags
+# (tasks/nginx-vhost-load.yml). nginx no lo lee: solo incluye sites-enabled y conf.d.
+nginx_vhost_fragments_file: "{{ nginx_conf_dir }}/.vhost-fragments.json"
 
 # ── biocache SOLR configset pin (GH issue #2) ─────────────────────────────────
 # The biocache occurrence-index schema is pinned to an IMMUTABLE upstream commit

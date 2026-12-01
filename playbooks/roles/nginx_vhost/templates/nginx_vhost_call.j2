@@ -1,0 +1,238 @@
+{#-
+  One call of ala-install's nginx_vhost role, replayed in memory (see ../tasks/main.yml).
+
+  Input: the call's variables, after the facts the role sets first, and
+  nginx_vhost_render_state, the picture so far:
+    frags  {fragment dir: {fragment file name: content}}  -- what vhost_fragments/ would hold
+    files  {path: {content, mode}}       files still to write (sites-available, conf.d)
+    links  {path: target}                sites-enabled links still to make
+    absent [path]                        files still to remove
+    dirs   {path: {mode, owner, group}}  directories still to create
+    remote {host: {path: content}}       files still to write on another host (gatus checks)
+  Output: the same picture with this call applied, as JSON.
+
+  Each step below is the task of ala-install/ansible/roles/nginx_vhost/tasks/main.yml (and
+  defaulthost.yml) it stands for, in the same order and under the same condition, and every
+  file is the role's own template rendered by path. Keep it that way: equivalence with the
+  role is what scripts/test-nginx-vhost-render.sh checks.
+-#}
+{%- set ala = (role_path ~ '/../../../ala-install/ansible/roles') | realpath -%}
+{%- set T = ala ~ '/nginx_vhost/templates/' -%}
+{%- set st = nginx_vhost_render_state | default({}) -%}
+{%- for k, empty in [('frags', {}), ('files', {}), ('links', {}), ('absent', []), ('dirs', {}), ('remote', {})] -%}
+  {%- if k not in st -%}{%- set _ = st.update({k: empty}) -%}{%- endif -%}
+{%- endfor -%}
+{%- set frags, files, links, absent, dirs, remote = st.frags, st.files, st.links, st.absent, st.dirs, st.remote -%}
+{%- set written = [] -%}
+
+{%- macro tpl(path, tvars={}) -%}
+{{ lookup('ansible.builtin.template', path, template_vars=tvars, convert_data=False) }}
+{%- endmacro -%}
+{%- macro put_file(path, content, mode=none) -%}
+  {%- set _ = files.update({path: {'content': content, 'mode': mode}}) -%}
+  {%- set _ = written.append(content) -%}
+  {%- if path in absent -%}{%- set _ = absent.remove(path) -%}{%- endif -%}
+{%- endmacro -%}
+{%- macro put_absent(path) -%}
+  {%- if path in files -%}{%- set _ = files.pop(path) -%}{%- endif -%}
+  {%- if path in links -%}{%- set _ = links.pop(path) -%}{%- endif -%}
+  {%- if path not in absent -%}{%- set _ = absent.append(path) -%}{%- endif -%}
+{%- endmacro -%}
+{%- macro put_frag(dir, name, content) -%}
+  {%- set _ = frags[dir].update({name: content}) -%}
+  {%- set _ = written.append(content) -%}
+{%- endmacro -%}
+{%- macro assemble(dir) -%}
+  {#- ansible.builtin.assemble: fragments in sorted(os.listdir()) order, a newline between
+      two of them only when the first does not end with one -#}
+  {%- set ns = namespace(out='', nl=false) -%}
+  {%- for name in frags[dir].keys() | list | sort(case_sensitive=true) -%}
+    {%- if ns.nl -%}{%- set ns.out = ns.out ~ '\n' -%}{%- endif -%}
+    {%- set ns.out = ns.out ~ frags[dir][name] -%}
+    {%- set ns.nl = not frags[dir][name].endswith('\n') -%}
+  {%- endfor -%}
+  {{- ns.out -}}
+{%- endmacro -%}
+
+{#- not implemented: fail on the name of the variable rather than render something else -#}
+{%- if nginx_load_balancing | bool -%}{{ nginx_vhost_in_la_compose_does_not_implement_nginx_load_balancing }}{%- endif -%}
+{%- if nginx_cache | bool -%}{{ nginx_vhost_in_la_compose_does_not_implement_nginx_cache }}{%- endif -%}
+{%- if nginx_auth_pam_shadow | bool -%}{{ nginx_vhost_in_la_compose_does_not_implement_nginx_auth_pam_shadow }}{%- endif -%}
+{%- if (ssl | bool) and (copy_https_certs_from_local | bool) -%}{{ nginx_vhost_in_la_compose_does_not_implement_copy_https_certs_from_local }}{%- endif -%}
+
+{%- set fm = not (nginx_vhost_fast_mode | bool) -%}
+{%- set conf = nginx_conf_dir -%}
+{%- set fdir = conf ~ '/vhost_fragments/' ~ hostname -%}
+{%- set vname = hostname ~ vfragments_suffix -%}
+{%- set http_body = (ssl | bool == False) or (ssl | bool == True and force_https | bool == False) -%}
+{%- set cors = nginx_cors_origin_regexp is defined -%}
+{%- macro loc(p) -%}{{ p.sort_label | default(p.path | basename) }}_{{ p.path | regex_replace('[^A-Za-z0-9]+', '_') }}{%- endmacro -%}
+
+{#- add gatus monitor of nginx_paths (delegated to the gatus host) -#}
+{%- if (use_gatus is defined and use_gatus) and (groups['gatus'] is defined and groups['gatus'] | length > 0) -%}
+  {%- set ghost = groups['gatus'][0] -%}
+  {%- set gdest = (hostvars[ghost]['gatus_config_dir'] | default(gatus_config_dir)) ~ '/' ~ appname ~ '-http.yaml' -%}
+  {%- set gcontent = tpl(ala ~ '/gatus/templates/http.j2') -%}
+  {%- if ghost not in remote -%}{%- set _ = remote.update({ghost: {}}) -%}{%- endif -%}
+  {%- set _ = remote[ghost].update({gdest: gcontent}) -%}
+  {%- set _ = written.append(gcontent) -%}
+{%- endif -%}
+
+{#- ensure sites-available dir is present -#}
+{%- set _ = dirs.update({conf ~ '/sites-available': {'mode': nginx_config_directory_mode, 'owner': 'root', 'group': 'root'}}) -%}
+
+{#- clear directory for vhost fragments -#}
+{%- if fm and nginx_vhost_fragments_to_clear is defined and nginx_vhost_fragments_to_clear | length > 0 -%}
+  {%- for d in nginx_vhost_fragments_to_clear -%}
+    {%- set _ = frags.pop(conf ~ '/vhost_fragments/' ~ d, none) -%}
+  {%- endfor -%}
+{%- endif -%}
+
+{%- if fm -%}
+  {#- ensure vhost fragments dir is present -#}
+  {%- if fdir not in frags -%}{%- set _ = frags.update({fdir: {}}) -%}{%- endif -%}
+  {#- find / remove the location fragments this vhost is about to re-render -#}
+  {%- for p in nginx_paths -%}
+    {%- set rx = '^http.*_location_' ~ (p.sort_label | default(p.path | basename) | string | regex_escape) ~ '_.*$' -%}
+    {%- for name in frags[fdir].keys() | list | select('match', rx) | list -%}
+      {%- set _ = frags[fdir].pop(name) -%}
+    {%- endfor -%}
+  {%- endfor -%}
+{%- endif -%}
+
+{#- copy cors configuration if required -#}
+{%- if cors -%}
+  {{- put_file(conf ~ '/conf.d/ala_cors_' ~ appname, tpl(T ~ 'ala_cors.j2')) -}}
+{%- endif -%}
+
+{#- add blocking if configured -#}
+{{- put_file(conf ~ '/conf.d/http_03_blocking.conf', tpl(T ~ 'fragment_03_blocking.j2')) -}}
+
+{%- if fm -%}
+  {#- add nginx rate limiter if configured -#}
+  {%- if nginx_rate_limit_enabled | bool -%}
+    {{- put_frag(fdir, 'http_04_ratelimit', tpl(T ~ 'fragment_04_ratelimit.j2')) -}}
+  {%- endif -%}
+  {#- add connection upgrade fragment (one per websocket path, all the same file) -#}
+  {%- for p in nginx_paths if (p.is_websocket is defined and p.is_websocket | bool) -%}
+    {{- put_frag(fdir, 'http_06_connection', tpl(T ~ 'fragment_06_connection.j2', {'item': p})) -}}
+  {%- endfor -%}
+  {#- add start http fragment / add basic http fragments -#}
+  {{- put_frag(fdir, 'http_10_start', tpl(T ~ 'fragment_10_start_http.j2')) -}}
+  {%- for f in ['20_servername', '90_end'] -%}
+    {{- put_frag(fdir, 'http_' ~ f, tpl(T ~ 'fragment_' ~ f ~ '.j2')) -}}
+  {%- endfor -%}
+  {#- delete https fragments if not using https -#}
+  {%- if not (ssl | bool) -%}
+    {%- for name in frags[fdir].keys() | list | select('match', '^https_') | list -%}
+      {%- set _ = frags[fdir].pop(name) -%}
+    {%- endfor -%}
+  {%- endif -%}
+{%- endif -%}
+
+{#- create root directory -#}
+{%- set _ = dirs.update({nginx_root: {'mode': '0755', 'owner': none, 'group': none}}) -%}
+
+{%- if fm and http_body -%}
+  {#- if not using force_https: root, include, robots and location http fragments -#}
+  {%- for f in ['50_root', '55_include', '60_robots'] -%}
+    {{- put_frag(fdir, 'http_' ~ f, tpl(T ~ 'fragment_' ~ f ~ '.j2')) -}}
+  {%- endfor -%}
+  {%- for p in nginx_paths -%}
+    {{- put_frag(fdir, 'http_70_location_' ~ loc(p) ~ '_70_start', tpl(T ~ 'fragment_70_location_start.j2', {'item': p})) -}}
+  {%- endfor -%}
+  {%- for p in nginx_paths -%}
+    {{- put_frag(fdir, 'http_70_location_' ~ loc(p) ~ '_73_content', tpl(T ~ 'fragment_73_location.j2', {'item': p})) -}}
+  {%- endfor -%}
+  {%- if cors -%}
+    {%- for p in nginx_paths -%}
+      {{- put_frag(fdir, 'http_70_location_' ~ loc(p) ~ '_74_cors', tpl(T ~ 'fragment_74_location_cors.j2', {'item': p})) -}}
+    {%- endfor -%}
+  {%- endif -%}
+  {%- for p in nginx_paths -%}
+    {{- put_frag(fdir, 'http_70_location_' ~ loc(p) ~ '_75_end', tpl(T ~ 'fragment_75_location_end.j2', {'item': p})) -}}
+  {%- endfor -%}
+  {#- if not using force_https, delete force_https fragment -#}
+  {%- set _ = frags[fdir].pop('http_30_force_https', none) -%}
+{%- endif -%}
+
+{%- if fm and (ssl | bool) -%}
+  {#- if using force_https, add force_https fragment -#}
+  {%- if force_https | bool -%}
+    {{- put_frag(fdir, 'http_30_force_https', tpl(T ~ 'fragment_30_force_https.j2')) -}}
+  {%- endif -%}
+  {#- https: start, basic fragments and locations -#}
+  {{- put_frag(fdir, 'https_10_start', tpl(T ~ 'fragment_10_start_https.j2')) -}}
+  {%- for f in ['20_servername', '40_ssl', '50_root', '55_include', '60_robots', '90_end'] -%}
+    {{- put_frag(fdir, 'https_' ~ f, tpl(T ~ 'fragment_' ~ f ~ '.j2')) -}}
+  {%- endfor -%}
+  {%- for p in nginx_paths -%}
+    {{- put_frag(fdir, 'https_70_location_' ~ loc(p) ~ '_70_start', tpl(T ~ 'fragment_70_location_start.j2', {'item': p})) -}}
+  {%- endfor -%}
+  {%- for p in nginx_paths -%}
+    {{- put_frag(fdir, 'https_70_location_' ~ loc(p) ~ '_73_content', tpl(T ~ 'fragment_73_location.j2', {'item': p})) -}}
+  {%- endfor -%}
+  {%- if cors -%}
+    {%- for p in nginx_paths -%}
+      {{- put_frag(fdir, 'https_70_location_' ~ loc(p) ~ '_74_cors', tpl(T ~ 'fragment_74_location_cors.j2', {'item': p})) -}}
+    {%- endfor -%}
+  {%- endif -%}
+  {%- for p in nginx_paths -%}
+    {{- put_frag(fdir, 'https_70_location_' ~ loc(p) ~ '_75_end', tpl(T ~ 'fragment_75_location_end.j2', {'item': p})) -}}
+  {%- endfor -%}
+{%- endif -%}
+
+{#- assemble fragments into nginx vhost config / create nginx config from template (fast mode).
+    The fast-mode template sets no mode, but the sites-enabled link below does
+    (file state=link follows it), so the .conf always ends nginx_config_file_mode. -#}
+{%- set sa = conf ~ '/sites-available/' ~ vname ~ '.conf' -%}
+{%- if fm -%}
+  {{- put_file(sa, assemble(fdir), nginx_config_file_mode) -}}
+{%- else -%}
+  {{- put_file(sa, tpl(T ~ 'nginx_vhost.j2'), nginx_config_file_mode) -}}
+{%- endif -%}
+{#- symlink vhost to sites-enabled -#}
+{%- set _ = links.update({conf ~ '/sites-enabled/' ~ vname ~ '.conf': '../sites-available/' ~ vname ~ '.conf'}) -%}
+
+{#- Default host (defaulthost.yml) -#}
+{%- if (aws_elb_healthcheck_default | bool) or (nginx_default_vhost_required | bool) -%}
+  {%- set dv = {'ala_default_vhost': true} -%}
+  {%- set ddir = conf ~ '/vhost_fragments/ala_default' -%}
+  {{- put_absent(conf ~ '/sites-enabled/default') -}}
+  {{- put_absent(conf ~ '/sites-enabled/aws_elb_default.conf') -}}
+  {%- if fm -%}
+    {%- set _ = frags.pop(conf ~ '/vhost_fragments/aws_elb_default', none) -%}
+    {%- if ddir not in frags -%}{%- set _ = frags.update({ddir: {}}) -%}{%- endif -%}
+    {{- put_frag(ddir, '10_ala_default_start', tpl(T ~ 'ala_default_start.j2', dv)) -}}
+    {%- if ala_default_vhost_include_paths -%}
+      {%- for p in nginx_paths -%}
+        {%- set dl = '70_location_' ~ (p.sort_label | default(p.path | basename)) -%}
+        {{- put_frag(ddir, dl ~ '_70_start', tpl(T ~ 'fragment_70_location_start.j2', dv | combine({'item': p}))) -}}
+      {%- endfor -%}
+      {%- for p in nginx_paths -%}
+        {%- set dl = '70_location_' ~ (p.sort_label | default(p.path | basename)) -%}
+        {{- put_frag(ddir, dl ~ '_71_default', tpl(T ~ 'fragment_71_location_default.j2', dv | combine({'item': p}))) -}}
+      {%- endfor -%}
+      {%- for p in nginx_paths -%}
+        {%- set dl = '70_location_' ~ (p.sort_label | default(p.path | basename)) -%}
+        {{- put_frag(ddir, dl ~ '_73_content', tpl(T ~ 'fragment_73_location.j2', dv | combine({'item': p}))) -}}
+      {%- endfor -%}
+      {%- for p in nginx_paths -%}
+        {%- set dl = '70_location_' ~ (p.sort_label | default(p.path | basename)) -%}
+        {{- put_frag(ddir, dl ~ '_75_end', tpl(T ~ 'fragment_75_location_end.j2', dv | combine({'item': p}))) -}}
+      {%- endfor -%}
+    {%- endif -%}
+    {{- put_frag(ddir, '90_ala_default_end', tpl(T ~ 'ala_default_end.j2', dv)) -}}
+    {{- put_file(conf ~ '/sites-available/ala_default.conf', assemble(ddir), nginx_config_file_mode) -}}
+  {%- else -%}
+    {{- put_file(conf ~ '/sites-available/ala_default.conf', tpl(T ~ 'nginx_vhost_default.j2', dv), nginx_config_file_mode) -}}
+  {%- endif -%}
+  {%- set _ = links.update({conf ~ '/sites-enabled/ala_default.conf': '../sites-available/ala_default.conf'}) -%}
+{%- endif -%}
+
+{#- Everything above is later read back through Ansible's templating, which would render
+    any Jinja markup a template produced. None does; fail if one ever starts to. -#}
+{%- for c in written if ('{{' in c or '{%' in c or '{#' in c) -%}
+  {{ nginx_vhost_in_la_compose_rendered_jinja_markup_into_a_file }}
+{%- endfor -%}
+{{ st | to_json }}

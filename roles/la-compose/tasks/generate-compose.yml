@@ -819,6 +819,11 @@
     - docker-compose
     - nginx
 
+- name: "nginx vhosts: start the in-memory vhost picture"
+  ansible.builtin.include_tasks: nginx-vhost-load.yml
+  tags:
+    - always
+
 # conf.d is ours: nginx_vhost only ever writes sites-available/sites-enabled, so
 # a drop-in here is safe from being clobbered on the next deploy.
 - name: Ensure nginx serves the internal disk metric
@@ -3330,6 +3335,14 @@
     - config
     - docker-compose
 
+# la-compose's nginx_vhost (playbooks/roles/nginx_vhost) renders in memory: write out
+# what the calls above left pending. The server names nginx loads are read
+# from these files just below.
+- name: "nginx vhosts: write out the pending vhost files (before reading the server names)"
+  ansible.builtin.include_tasks: nginx-vhost-flush.yml
+  tags:
+    - always
+
 # Everything above this line put into nginx_docker_internal_aliases a name this host's
 # nginx genuinely answers for: the per-host list the inventory ships, plus the branding
 # and mailhog vhosts created during generation. What follows adds names this host does
@@ -4283,6 +4296,13 @@
     - sds-static-home
     - docker-compose
 
+# la-compose's nginx_vhost (playbooks/roles/nginx_vhost) renders in memory: write out
+# what the calls above left pending. nginx is started further down.
+- name: "nginx vhosts: write out the pending vhost files (before nginx starts)"
+  ansible.builtin.include_tasks: nginx-vhost-flush.yml
+  tags:
+    - always
+
 # Paths are now correctly set to dockerfiles/ in templates, no fix needed
 
 # Create directories for all services that HAVE a build tool in the description
@@ -4577,6 +4597,13 @@
     - always
     - docker-compose
     - nginx_vhost
+
+# la-compose's nginx_vhost (playbooks/roles/nginx_vhost) renders in memory: write out
+# what the calls above left pending. The stubs complete the shared vhosts.
+- name: "nginx vhosts: write out the pending vhost files (cross-host stubs)"
+  ansible.builtin.include_tasks: nginx-vhost-flush.yml
+  tags:
+    - always
 
 # ============================================================================
 # Final Validation - Check for ala-install references
