@@ -116,6 +116,9 @@ run_one() {
     RUN_TESTS_CURRENT="$base" bash "scripts/test-$base.sh" </dev/null >"$logs/$base.log" 2>&1
     rc=$?
     echo "$rc $(( $(date +%s) - start ))" >"$logs/$base.rc"
+    # One line per finished test, as it finishes: when a CI timeout kills the run,
+    # the summary table never prints, and this is all that says what ran and how long.
+    echo "  done $base rc=$rc $(( $(date +%s) - start ))s"
 }
 export -f run_one
 

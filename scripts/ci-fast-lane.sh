@@ -59,6 +59,8 @@ step() {
     [[ -z "$current" ]] || echo "=== ${current}"
 }
 
+echo "=== $(nproc) cpus, load $(cut -d' ' -f1-3 /proc/loadavg), run-tests -j $jobs"
+
 if (( sync_submodule )); then
     step "ala-install submodule"
     git submodule update --init --remote ala-install

@@ -20,8 +20,11 @@ pipeline {
         disableConcurrentBuilds()
         timestamps()
         ansiColor('xterm')
-        // Measured 9 min 17 s locally from a cold venv; a run past this is hung, not slow.
-        timeout(time: 20, unit: 'MINUTES')
+        // A hang guard, not the budget: 9 min 17 s locally from a cold venv, but
+        // build #1 on the controller (busy with a deploy, fresh clone and venv)
+        // was still in the tests at 20 min. The 10 min target is read off the
+        // step times ci-fast-lane.sh prints.
+        timeout(time: 40, unit: 'MINUTES')
         buildDiscarder(logRotator(numToKeepStr: '100'))
     }
 
