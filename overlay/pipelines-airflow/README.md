@@ -247,7 +247,11 @@ handles everything generically.
 - `airflow_local_settings.py` — cluster policy: generic Telegram/Slack notifications.
 - `pa_local_compute.py` — Airflow-free step translation (s3-dist-cp→no-op; `--cluster`→`--embedded`; `PIPELINES_SKIP_STAGES` stage no-op).
 - `variables/airflow-variables.local.json` — 75 Variables mapped to committed `ala_config` names.
-- `compose/Dockerfile.airflow` — Airflow image + providers + docker CLI.
+- `compose/Dockerfile.airflow` — Airflow image + providers + docker CLI. la-compose pulls it published
+  as `<airflow_overlay_image_repo>:<airflow_overlay_image_version>` and builds nothing on the host;
+  with no repo set it falls back to `up --build`. Editing it needs a new version (the hash in
+  `scripts/test-airflow-overlay-image.sh` goes red otherwise). A failed overlay start is written to
+  `la_compose_deploy_warnings_file`, which the CI turns into UNSTABLE.
 - `compose/docker-compose.airflow.yml` — Airflow (+MinIO) services for la-docker-compose.
 - `compose/seed.sh` — init: DB, Variables, dummy connections, MinIO buckets.
 - `tests/` — contract tests (static + DAG-level) and the in-container runner.

@@ -934,6 +934,23 @@
               Run `git submodule update --init pipelines-airflow`.
           when: not airflow_dags_src.stat.exists
 
+        # use_airflow is on, so not starting it is a deploy warning, not a silent skip
+        # (the Jenkinsfile's submodule init is `|| true`).
+        - name: "Airflow: record the overlay skip as a deploy warning"
+          ansible.builtin.lineinfile:
+            path: "{{ la_compose_deploy_warnings_file }}"
+            line: >-
+              {{ inventory_hostname }}: Airflow overlay not started: the pipelines-airflow
+              submodule (DAGs) is not initialized on the controller
+            create: true
+            mode: "0644"
+          delegate_to: localhost
+          become: false
+          throttle: 1
+          when:
+            - not airflow_dags_src.stat.exists
+            - la_compose_deploy_warnings_file | default('') | length > 0
+
         # copy: src is controller-side, dest is on the remote host. mode: preserve keeps
         # seed.sh executable (airflow-init runs `bash -c /opt/overlay/compose/seed.sh`).
         - name: "Airflow: stage the overlay tree onto the pipelines host"
@@ -1001,15 +1018,42 @@
             - airflow_dags_src.stat.exists
             - (biocache_service_base_url | default('')) != ''
 
-        - name: "Airflow: start the NO-AWS overlay on the pipelines host (best-effort)"
-          ansible.builtin.command: >
-            docker compose -f docker-compose.airflow.yml -f docker-compose.airflow.override.yml up -d --build
-          args:
+        # The image comes published and versioned (airflow_overlay_image, see defaults):
+        # pull it, then `up --no-build`, so the deploy builds nothing on the host. Our own
+        # pull, not `docker compose pull`: compose tolerates a failed pull of a service
+        # that has a build: section. Pinned tags are pulled only when missing, like the
+        # stack's (build-images.yml); la_compose_pull_policy=always re-pulls.
+        - name: "Airflow: pull the published overlay image"
+          ansible.builtin.shell: >-
+            {% if la_compose_pull_policy | default('missing') != 'always' -%}
+            docker image inspect {{ airflow_overlay_image | quote }} >/dev/null 2>&1 ||
+            {% endif -%}
+            docker pull {{ airflow_overlay_image | quote }}
+          become: true
+          register: airflow_overlay_pull
+          changed_when: airflow_overlay_pull.stdout | length > 0
+          failed_when: false
+          when:
+            - airflow_dags_src.stat.exists
+            - airflow_overlay_image | length > 0
+
+        # No published image (airflow_overlay_image empty): the host build stays as the
+        # fallback. Non-blocking either way: Airflow is heavy and opt-in, so a failure
+        # here must not fail the deploy, but it is recorded below and the CI turns it
+        # into UNSTABLE.
+        - name: "Airflow: start the NO-AWS overlay on the pipelines host"
+          ansible.builtin.command:
+            argv: >-
+              {{ ['docker', 'compose', '-f', 'docker-compose.airflow.yml',
+                  '-f', 'docker-compose.airflow.override.yml', 'up', '-d']
+                 + (['--no-build'] if airflow_overlay_image | length > 0 else ['--build']) }}
             chdir: "{{ docker_compose_data_dir }}/overlay/pipelines-airflow/compose"
           environment:
             # Absolute path ON THE HOST (never playbook_dir, which is controller-side).
             PIPELINES_AIRFLOW_REPO: "{{ docker_compose_data_dir }}/pipelines-airflow"
             LA_NETWORK: "la_{{ docker_network | default('internal') }}"
+            # Empty = the compose file's local build name.
+            AIRFLOW_OVERLAY_IMAGE: "{{ airflow_overlay_image }}"
             # Admin password for the Airflow UI. Source of truth = inventory
             # airflow_admin_password ([all:vars], written by generator-living-atlas
             # >= 1.8.28 when use_airflow is on). Set explicitly here so the overlay uses it
@@ -1020,20 +1064,43 @@
           become: true
           register: airflow_overlay_up
           changed_when: airflow_overlay_up.rc == 0
-          # Best-effort: Airflow is heavy + opt-in; a build/boot failure must not red the core CI.
           failed_when: false
-          when: airflow_dags_src.stat.exists
+          when:
+            - airflow_dags_src.stat.exists
+            - (airflow_overlay_pull.rc | default(0)) == 0
 
-        - name: "Airflow: report overlay start result (never blocks CI)"
+        - name: "Airflow: report overlay start result"
           ansible.builtin.debug:
             msg: >-
               {{ 'Airflow overlay started (docker compose up ok).'
-                 if airflow_overlay_up.rc == 0
-                 else 'Airflow overlay FAILED (best-effort, NOT blocking CI): '
-                      ~ (airflow_overlay_up.stderr | default('') | truncate(2000)) }}
+                 if (airflow_overlay_up.rc | default(1)) == 0
+                 else 'Airflow overlay FAILED (non-blocking, recorded as a deploy warning): '
+                      ~ ((airflow_overlay_pull.stderr | default('')) if (airflow_overlay_pull.rc | default(0)) != 0
+                         else (airflow_overlay_up.stderr | default(''))) | truncate(2000) }}
+          when: airflow_dags_src.stat.exists
+
+        - name: "Airflow: record the overlay failure as a deploy warning"
+          ansible.builtin.lineinfile:
+            path: "{{ la_compose_deploy_warnings_file }}"
+            line: "{{ inventory_hostname }}: Airflow overlay not started ({{ _step }}): {{ _reason }}"
+            create: true
+            mode: "0644"
+          vars:
+            _pull_failed: "{{ (airflow_overlay_pull.rc | default(0)) != 0 }}"
+            _step: "{{ 'docker pull ' ~ airflow_overlay_image if _pull_failed else 'docker compose up' }}"
+            _res: "{{ airflow_overlay_pull if _pull_failed else airflow_overlay_up }}"
+            # The last lines carry the error; compose prints its progress before them.
+            _reason: >-
+              {{ ((_res.stdout_lines | default([]) + _res.stderr_lines | default([]))
+                  | select | list)[-3:] | join(' / ') | truncate(500)
+                 or ('rc=' ~ (_res.rc | default('?'))) }}
+          delegate_to: localhost
+          become: false
+          throttle: 1
           when:
             - airflow_dags_src.stat.exists
-            - airflow_overlay_up is defined
+            - la_compose_deploy_warnings_file | default('') | length > 0
+            - (airflow_overlay_pull.rc | default(0)) != 0 or (airflow_overlay_up.rc | default(0)) != 0
 
     - name: "Solr: Initialize collections (idempotent: LIST then CREATE if missing)"
       ansible.builtin.include_tasks: init-solr.yml
