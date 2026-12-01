@@ -1,4 +1,5 @@
-// Fast lane (TASK-136): the host-free checks on every push, in ~10 min.
+// Fast lane (TASK-136): the host-free checks on every push, in ~10 min. The
+// docker-tagged tests stay in the full job (see scripts/ci-fast-lane.sh).
 //
 // The full job (Jenkinsfile) wipes the three CI hosts and redeploys, ~3.5 h, and
 // runs these same checks only at its start. This job touches no host, no
@@ -20,11 +21,10 @@ pipeline {
         disableConcurrentBuilds()
         timestamps()
         ansiColor('xterm')
-        // A hang guard, not the budget: 9 min 17 s locally from a cold venv, but
-        // build #1 on the controller (busy with a deploy, fresh clone and venv)
-        // was still in the tests at 20 min. The 10 min target is read off the
-        // step times ci-fast-lane.sh prints.
-        timeout(time: 40, unit: 'MINUTES')
+        // A hang guard, not the budget: ~6 min warm on the controller without the
+        // docker tests. The 10 min target is read off the step times
+        // ci-fast-lane.sh prints.
+        timeout(time: 20, unit: 'MINUTES')
         buildDiscarder(logRotator(numToKeepStr: '100'))
     }
 

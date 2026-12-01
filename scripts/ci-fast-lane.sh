@@ -4,7 +4,7 @@
 #
 # The host-free checks, in one go: what Jenkinsfile.fast runs on every push
 # (TASK-136). No inventory, no generator, no deployed host: the repo, its
-# ala-install submodule and a local docker daemon are enough. ~5-10 min.
+# ala-install submodule are enough. ~6 min on the Jenkins controller.
 #
 # The full job (Jenkinsfile) runs the same checks in its 'Unit tests' stage,
 # but only after wiping the three CI hosts and before a ~3.5 h deploy, so a
@@ -17,15 +17,23 @@
 #   2. molecule venv from ansible-constraints.txt (same ansible as the deploy)
 #   3. Jinja parse of every expression in our Ansible files
 #   4. molecule unit and multihub
-#   5. every scripts/test-*.sh through scripts/run-tests.sh
+#   5. every scripts/test-*.sh through scripts/run-tests.sh, except the ones
+#      tagged `docker` (15 of 108)
+#
+# Why no docker tests by default: they start real containers and pull images,
+# and on the Jenkins controller, which also runs the deploys, they took 5-15x
+# their local time (db-backup-retention 872 s vs 93; build #2). With them the
+# lane took ~25 min there; without them ~6. The full job's 'Unit tests' stage
+# still runs every one of them. --docker puts them back.
 #
 # Usage:
-#   bash scripts/ci-fast-lane.sh [--venv DIR] [--logs DIR] [-j N] [--no-submodule]
+#   bash scripts/ci-fast-lane.sh [--venv DIR] [--logs DIR] [-j N] [--no-submodule] [--docker]
 #
 #   --venv DIR       molecule venv, created if missing (default: ./.venv-molecule)
 #   --logs DIR       run-tests.sh logs (default: ./run-tests-logs)
 #   -j N             run-tests.sh parallel jobs (default: 4, as in Jenkins)
 #   --no-submodule   leave ala-install as it is (local runs on a pinned checkout)
+#   --docker         run the docker-tagged tests too (what the full job runs)
 #
 # Exits non-zero on the first step that fails. Prints the time each step took.
 
@@ -38,12 +46,14 @@ venv="$REPO_DIR/.venv-molecule"
 logs="$REPO_DIR/run-tests-logs"
 jobs=4
 sync_submodule=1
+docker_tests=0
 while (( $# )); do
     case "$1" in
         --venv) venv="$2"; shift ;;
         --logs) logs="$2"; shift ;;
         -j) jobs="$2"; shift ;;
         --no-submodule) sync_submodule=0 ;;
+        --docker) docker_tests=1 ;;
         -h|--help) sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; exit 0 ;;
         *) echo "unknown option: $1" >&2; exit 2 ;;
     esac
@@ -87,7 +97,9 @@ step "molecule multihub"
 "$venv/bin/molecule" test -s multihub
 
 step "scripts/test-*.sh"
-bash scripts/run-tests.sh --venv "$venv" -j "$jobs" --logs "$logs"
+run_tests_args=(--venv "$venv" -j "$jobs" --logs "$logs")
+(( docker_tests )) || run_tests_args+=(--no-docker)
+bash scripts/run-tests.sh "${run_tests_args[@]}"
 
 step
 echo "=== fast lane passed in $(( SECONDS - t0 ))s"

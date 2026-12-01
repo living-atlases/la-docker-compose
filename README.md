@@ -960,8 +960,9 @@ Two pipelines:
 
 - [`Jenkinsfile.fast`](Jenkinsfile.fast), the fast lane: no hosts, every push,
   ~10 min. It runs [`scripts/ci-fast-lane.sh`](scripts/ci-fast-lane.sh) (Jinja
-  parse, molecule `unit` and `multihub`, every `scripts/test-*.sh`), which you
-  can run locally as is.
+  parse, molecule `unit` and `multihub`, every `scripts/test-*.sh` but the
+  docker-tagged ones, which only the full job runs), which you can run locally
+  as is.
 - The [`Jenkinsfile`](Jenkinsfile), the source of truth for testing and
   deployment in real testing VMs (wipes and redeploys three hosts, ~3.5 h).
 

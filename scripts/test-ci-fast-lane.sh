@@ -47,6 +47,10 @@ for pat in 'scripts/run-tests.sh' 'ansible-constraints.txt' 'submodule update --
     grep -qF -- "$pat" "$LANE" || bad "Jenkinsfile 'Unit tests' has '$pat', the fast lane does not"
 done
 
+# 4b. The lane leaves the docker tests out; the full job is the one that runs them.
+grep -q -- '--no-docker' <<<"$stage" && bad "the full 'Unit tests' stage skips docker tests, and so does the fast lane: nobody runs them"
+grep -q -- '--no-docker' "$LANE" || bad "the fast lane runs docker tests by default (25 min on the controller, build #2)"
+
 # 5. The Jinja parse runs in the lane (no other CI step runs it).
 grep -q 'scripts/check-jinja-syntax.py' "$LANE" || bad "the fast lane does not run check-jinja-syntax.py"
 
