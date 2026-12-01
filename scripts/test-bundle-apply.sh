@@ -16,7 +16,10 @@
 #   6. `nginx -t` failing: no reload, the step fails;
 #   7. la-bundle-apply.sh runs every host, prefixes their output and fails if one fails;
 #   8. apply-spike.sh + add-marker.py end to end: a converge apply, a no-change apply, a controlled config
-#      change that restarts only its service, and the revert that deletes the marker.
+#      change that restarts only its service, and the revert that deletes the marker;
+#   9. docker_recreate_services (TASK-131): the recreate step gets --only from the meta, or from
+#      the controller at apply time (no new render for it); a requested service left drifted
+#      fails the apply; a requested name that no host has fails the controller.
 # ~3s, no Docker, no root.
 set -eu
 cd "$(dirname "$0")/.."
@@ -243,3 +246,38 @@ rc=0; PATH="$tmp/bin2:$PATH" bash scripts/bundle/apply-spike.sh --out "$tmp/rend
 [ "$rc" -ne 0 ] && grep -q '^APPLY-SPIKE-PROBLEM: the no-change apply restarted' "$tmp/spike.out" ||
   { cat "$tmp/spike.out" >&2; fail "8: a restart on the no-change apply went unnoticed"; }
 pass "apply-spike: no-change apply, a controlled config change restarts only its service, the revert cleans up"
+
+# 9. docker_recreate_services: --only from the meta or from the controller
+cat >"$tmp/exp/h1/recreate-drifted-services.sh" <<EOF
+#!/bin/bash
+echo "recreate \$*" >>"$tmp/docker-calls"
+only=""; while [ \$# -gt 0 ]; do [ "\$1" = --only ] && only=\$2; shift; done
+for s in \${only//,/ }; do [ "\$s" = app ] && echo "present app"; done
+echo "recreated 0"
+exit \${RECREATE_RC:-0}
+EOF
+rm -rf "$tmp/exp/h2"; meta h1
+python3 - "$cd_/.bundle-meta.json" <<'J'
+import json, sys
+m = json.load(open(sys.argv[1])); m["recreate_services"] = ["app"]; m["recreate_drifted_running"] = False
+json.dump(m, open(sys.argv[1], "w"))
+J
+bundle
+apply || { cat "$tmp/apply.out" >&2; fail "9: apply failed"; }
+grep -qx 'recreate --only app' "$tmp/docker-calls" || fail "9: the meta's recreate_services did not reach --only: $(grep recreate "$tmp/docker-calls")"
+: >"$tmp/docker-calls"
+bash scripts/bundle/host-apply.sh --dir "$tmp/exp/h1" --host h1 --state-dir "$tmp/state" --marker "$tmp/marker" \
+  --recreate-services web,app >"$tmp/apply.out" 2>&1 || { cat "$tmp/apply.out" >&2; fail "9: apply with --recreate-services failed"; }
+grep -qx 'recreate --only web,app' "$tmp/docker-calls" || fail "9: --recreate-services did not win over the meta"
+rc=0; RECREATE_RC=3 apply || rc=$?
+[ "$rc" -ne 0 ] || fail "9: a requested service left drifted did not fail the apply"
+grep -q '^compose restart\|exec la_nginx nginx -s reload' "$tmp/docker-calls" && fail "9: went on after the failed recreate"
+printf 'h1 host-one\n' >"$tmp/hosts"
+rc=0; bash scripts/bundle/la-bundle-apply.sh --export-dir "$tmp/exp" --hosts "$tmp/hosts" --recreate-services app \
+  >"$tmp/ctl.out" 2>&1 || rc=$?
+[ "$rc" = 0 ] && grep -q 'recreate --only app' "$tmp/docker-calls" || { cat "$tmp/ctl.out" >&2; fail "9: the controller did not pass --recreate-services"; }
+rc=0; bash scripts/bundle/la-bundle-apply.sh --export-dir "$tmp/exp" --hosts "$tmp/hosts" --recreate-services app,ghost \
+  >"$tmp/ctl.out" 2>&1 || rc=$?
+[ "$rc" -ne 0 ] && grep -q 'docker_recreate_services: ghost is not a service of any host' "$tmp/ctl.out" ||
+  { cat "$tmp/ctl.out" >&2; fail "9: a name no host has went unnoticed"; }
+pass "docker_recreate_services: --only from the meta or the controller, a failed request fails, an unknown name fails"

@@ -9,7 +9,9 @@
 #   4. refused before any render: --limit/--tags, a VM playbook (hybrid line), a data hub;
 #   5. only the newest --keep renders are kept;
 #   6. a failed apply is the script's exit code;
-#   7. without docker access, a clear error before anything runs.
+#   7. without docker access, a clear error before anything runs;
+#   9. docker_recreate_services (TASK-131) is an apply-time choice: it does not change the cache
+#      key nor reach the render, and the applier gets it as --recreate-services.
 # ~2s, no Docker, no Ansible.
 set -eu
 cd "$(dirname "$0")/.."
@@ -118,3 +120,17 @@ fd "${std[@]}" >/dev/null || true
 grep -q '^FAST-DEPLOY step=total seconds=[0-9]* ([0-9]* s) rc=0$' "$tmp/out" &&
   grep -q '^Fast deploy finished in [0-9]* s\.$' "$tmp/out" || { cat "$tmp/out" >&2; fail "8: no readable total"; }
 pass "times read in minutes, and the run ends with a plain finished line"
+
+# 9. docker_recreate_services: same cache entry, passed to the apply only
+fd "${std[@]}" >/dev/null || fail "9: baseline failed"
+key0=$(sed -n 's/^FAST-DEPLOY key=\([0-9a-f]*\).*/\1/p' "$tmp/out")
+fd -- --alainstall=/ai --nodryrun --ladocker=/lad "--extra=auto_deploy=true skip_services=sds-static-home docker_recreate_services=collectory,alerts" --user ubuntu all ||
+  { cat "$tmp/out" >&2; fail "9: failed"; }
+key1=$(sed -n 's/^FAST-DEPLOY key=\([0-9a-f]*\).*/\1/p' "$tmp/out")
+[ "$key0" = "$key1" ] && grep -q 'render=cached' "$tmp/out" || fail "9: docker_recreate_services changed the cache key ($key0 -> $key1)"
+grep -q '^apply .* --recreate-services collectory,alerts' "$tmp/calls" || { cat "$tmp/calls" >&2; fail "9: the applier did not get --recreate-services"; }
+rm -rf "$tmp/cache"/*
+fd -- --alainstall=/ai --nodryrun --ladocker=/lad "--extra=auto_deploy=true docker_recreate_services=collectory" --user ubuntu all || fail "9: render run failed"
+grep -q '^render .*docker_recreate_services' "$tmp/calls" && fail "9: docker_recreate_services reached the render"
+grep -q '^render .*--extra-vars auto_deploy=true --extra-vars' "$tmp/calls" || { cat "$tmp/calls" >&2; fail "9: the other extra vars were lost"; }
+pass "docker_recreate_services goes to the apply, not to the cache key nor the render"

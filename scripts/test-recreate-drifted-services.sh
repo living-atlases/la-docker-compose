@@ -7,7 +7,11 @@
 # without --running, a RUNNING service whose definition changed (that is downtime, not
 # allowed in production). With --running (CI/staging) the drifted running service is
 # recreated too: a JAVA_OPTS fix otherwise never reached la_biocache-hub.
-# ~15s, needs Docker.
+# TASK-131: --only a,b (docker_recreate_services) recreates those drifted services and
+# nothing else, also without --running (production); a name not in this project is said, not
+# an error (the role checks it across hosts); a requested service that stays drifted exits 3
+# (the deploy fails); drift left behind is printed with the exact way to apply it.
+# ~25s, needs Docker.
 set -eu
 cd "$(dirname "$0")/.."
 SCRIPT="$PWD/roles/la-compose/files/recreate-drifted-services.sh"
@@ -20,9 +24,14 @@ proj="la_test_oneshot_$$"
 cleanup() { (cd "$tmp" && docker compose -p "$proj" down -v --remove-orphans >/dev/null 2>&1) || true; rm -rf "$tmp"; }
 trap cleanup EXIT
 
-write() { # init-cmd same-cmd live-cmd
+write() { # init-cmd same-cmd live-cmd [live2-cmd] [live-image]
   cat >"$tmp/docker-compose.yml" <<YML
 services:
+  live2:
+    image: alpine:3.20
+    command: ["sh", "-c", "${4:-sleep 3600}"]
+    restart: unless-stopped
+    stop_grace_period: 1s
   init:
     image: alpine:3.20
     command: ["sh", "-c", "echo $1 > /out/v"]
@@ -31,7 +40,8 @@ services:
     image: alpine:3.20
     command: ["sh", "-c", "echo $2"]
   live:
-    image: alpine:3.20
+    image: ${5:-alpine:3.20}
+    pull_policy: missing
     command: ["sh", "-c", "$3"]
     restart: unless-stopped
     stop_grace_period: 1s
@@ -78,11 +88,39 @@ out="$(bash "$SCRIPT" --running)"
 echo "$out" | tail -1 | grep -qx "recreated 0" || fail "second run not idempotent: $out"
 pass "a second run recreates nothing"
 
+# --only (TASK-131): both running services drift; only the requested one is recreated,
+# without --running, as in production.
+live_before=$(docker compose ps -q live); live2_before=$(docker compose ps -q live2)
+write new same "sleep 3602" "sleep 3603"
+out="$(bash "$SCRIPT" --only live,ghost)" || fail "--only failed: $out"
+echo "$out" | grep -qx "recreated live" || fail "--only live did not recreate live: $out"
+[ "$(docker compose ps -q live)" != "$live_before" ] || fail "--only live left live in place"
+[ "$(docker compose ps -q live2)" = "$live2_before" ] || fail "--only live recreated live2 too"
+echo "$out" | grep -q "requested ghost: not in this project" || fail "an unknown name is not reported: $out"
+echo "$out" | grep -q "^WARN: .*unapplied.* live2" || fail "the drift left behind is not reported: $out"
+echo "$out" | grep -q 'docker_recreate_services=live2' || fail "the drift warning gives no way to apply it: $out"
+echo "$out" | grep -q -- '--extra=' && echo "$out" | grep -q -- '-e docker_recreate_services=live2' ||
+  fail "the drift warning lacks the ansiblew/ansible-playbook form: $out"
+echo "$out" | grep -q '^present live$' || fail "the requested name found here is not reported for the cross-host check: $out"
+pass "--only recreates the requested drifted service only, also without --running, and says how to apply the rest"
+
+# A requested service that cannot be recreated is a failure (exit 3), not a warning.
+write new same "sleep 3604" "sleep 3603" "alpine:0.0.0-does-not-exist"
+rc=0; out="$(bash "$SCRIPT" --only live 2>&1)" || rc=$?
+[ "$rc" = 3 ] || fail "a requested service left drifted exited $rc, not 3: $out"
+echo "$out" | grep -q "requested live: still drifted" || fail "no reason for the failure: $out"
+pass "a requested service that stays drifted fails (exit 3)"
+
 # Wiring: the role passes --running only through docker_recreate_drifted, and that is
-# off in production (the non-destructive redeploy contract keeps only the drift warning).
+# off in production (the non-destructive redeploy contract keeps only the drift warning);
+# --only comes from docker_recreate_services in the role and in the bundle applier alike.
 cd "$OLDPWD"
 grep -q "recreate-drifted-services.sh{{ ' --running' if docker_recreate_drifted" roles/la-compose/tasks/main.yml ||
   fail "main.yml does not gate --running on docker_recreate_drifted"
+grep -q "docker_recreate_services_list | join(',')" roles/la-compose/tasks/main.yml ||
+  fail "main.yml does not pass docker_recreate_services as --only"
+grep -q 'recreate-drifted-services.sh" $running $only' scripts/bundle/host-apply.sh ||
+  fail "host-apply.sh does not pass --only"
 grep -qx "docker_recreate_drifted: \"{{ (la_env | default('ci')) != 'production' }}\"" roles/la-compose/defaults/main.yml ||
   fail "docker_recreate_drifted is not off by default in production"
 pass "--running is gated on docker_recreate_drifted, off in production"

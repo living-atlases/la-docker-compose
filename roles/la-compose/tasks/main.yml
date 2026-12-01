@@ -747,10 +747,14 @@
         # a running service never gets a changed env/image (a JAVA_OPTS fix never
         # reached la_biocache-hub). Exited one-shots are always recreated (nothing goes
         # down); drifted running services only with docker_recreate_drifted (default:
-        # everywhere but production, where the drift warning below stays).
+        # everywhere but production), or by name with docker_recreate_services (TASK-131:
+        # production applies a version change to the services the operator names, and
+        # nothing else). A named service still drifted afterwards exits 3 and fails the
+        # deploy. The drift left behind is printed with the exact way to apply it.
         - name: "Post-up: recreate containers whose definition changed"
           ansible.builtin.script: >-
-            recreate-drifted-services.sh{{ ' --running' if docker_recreate_drifted | default(false) | bool else '' }}
+            recreate-drifted-services.sh{{ ' --running' if docker_recreate_drifted | default(false) | bool else '' }}{{
+            (' --only ' ~ (docker_recreate_services_list | join(',') | quote)) if docker_recreate_services_list else '' }}
           args:
             chdir: "{{ docker_compose_data_dir }}"
             executable: /bin/bash
@@ -759,48 +763,33 @@
           changed_when: "'recreated 0' not in drift_recreate.stdout"
           when: not (docker_force_recreate | default(false) | bool)
 
-        # Finding 1 (non-fatal warning): on the --no-recreate path a changed service
-        # DEFINITION (image/version bump, new env/port/volume) is NOT applied to an
-        # already-running container — config-restart-apply only re-reads bind-mounted
-        # FILE content via `docker compose restart`. So an image bump here is a silent
-        # no-op. Detect it: compare each running service's live compose config-hash
-        # label to the freshly computed hash; a mismatch = the definition drifted but
-        # --no-recreate left the container stale. WARN only (apply deliberately via
-        # docker_force_recreate in CI/staging). Never fails the deploy.
-        - name: "Post-up: warn on service-definition drift not applied by --no-recreate"
-          ansible.builtin.shell: |
-            set +e
-            drift=""
-            while read -r svc want; do
-              [ -n "$svc" ] || continue
-              cid=$(docker compose ps -q "$svc" 2>/dev/null | head -1)
-              [ -n "$cid" ] || continue
-              have=$(docker inspect -f '{{ '{{' }} index .Config.Labels "com.docker.compose.config-hash" {{ '}}' }}' "$cid" 2>/dev/null)
-              if [ -n "$have" ] && [ "$have" != "$want" ]; then
-                drift="$drift $svc"
-              fi
-            done < <(docker compose config --hash '*' 2>/dev/null)
-            if [ -n "$drift" ]; then
-              echo "WARN: --no-recreate left changed service definitions unapplied:$drift"
-              echo "WARN: re-run with -e docker_force_recreate=true (CI/staging) to apply them."
-            else
-              echo "OK: no unapplied service-definition drift"
-            fi
-          args:
-            chdir: "{{ docker_compose_data_dir }}"
-            executable: /bin/bash
-          become: true
-          register: nrec_drift
-          changed_when: false
-          failed_when: false
-          when: not (docker_force_recreate | default(false) | bool)
-
-        - name: "Post-up: surface the --no-recreate drift warning"
+        - name: "Post-up: surface the service-definition drift left unapplied"
           ansible.builtin.debug:
-            msg: "{{ nrec_drift.stdout_lines | default([]) }}"
+            msg: "{{ drift_recreate.stdout_lines | select('match', '^WARN:') | list }}"
           when:
-            - nrec_drift is defined
-            - "'WARN:' in (nrec_drift.stdout | default(''))"
+            - drift_recreate.stdout is defined
+            - "'WARN:' in drift_recreate.stdout"
+
+        # A name no host of the portal has is a typo: without this, the deploy would end
+        # green having applied nothing. Each host only knows its own services, so the
+        # check is across the play's docker_compose hosts.
+        - name: "Post-up: every service in docker_recreate_services exists on some host"
+          ansible.builtin.assert:
+            that: _unknown | length == 0
+            fail_msg: >-
+              docker_recreate_services: {{ _unknown | join(', ') }} is not a service of any
+              host (compose service names, as the drift warning prints them).
+            quiet: true
+          vars:
+            _present: >-
+              {{ ansible_play_hosts | map('extract', hostvars, ['drift_recreate', 'stdout_lines'])
+                 | select('defined') | flatten | select('match', '^present ')
+                 | map('regex_replace', '^present ', '') | list }}
+            _unknown: "{{ docker_recreate_services_list | difference(_present) }}"
+          run_once: true
+          when:
+            - docker_recreate_services_list | length > 0
+            - not (docker_force_recreate | default(false) | bool)
 
       rescue:
         - name: "Deploy failure: capture container diagnostics to /tmp/la-docker-deploy-failure.log"

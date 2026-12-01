@@ -28,18 +28,23 @@
 #   pull      pinned tags only when missing, mutable tags always (as build-images.yml)
 #   predeploy drop compose state metadata, `down` only with force_recreate, restart unhealthy la_*
 #   gate      abort if `up --remove-orphans` would delete a running service (allow_service_removal)
-#   up        --no-recreate (or --force-recreate), then recreate drifted containers
+#   up        --no-recreate (or --force-recreate), then recreate drifted containers: one-shots,
+#             running ones with recreate_drifted_running, and the services named in
+#             recreate_services or --recreate-services (TASK-131; one left drifted fails)
 #   restart   nginx -t + reload; restart the services whose config hash changed and that up
 #             did not already recreate; persist .config-hashes only after a good up
 #   health    wait-for-health.sh with the deploy's knobs and the same outer timeout
 #
 # Usage: host-apply.sh --dir DIR --host INVENTORY_HOSTNAME [--state-dir /var/lib/la-bundle]
+#                      [--recreate-services svc1,svc2]   (wins over the bundle's recreate_services)
 set -euo pipefail
 
 DIR=""
 EXPECT_HOST=""
 STATE_DIR=/var/lib/la-bundle
 MARKER=/run/la-compose-deploy.marker
+RECREATE_SERVICES=""
+RECREATE_SERVICES_SET=false
 SYSCTL_DIR="${LA_BUNDLE_SYSCTL_DIR:-/etc/sysctl.d}"
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -47,6 +52,7 @@ while [ $# -gt 0 ]; do
     --host) EXPECT_HOST="$2"; shift 2 ;;
     --state-dir) STATE_DIR="$2"; shift 2 ;;
     --marker) MARKER="$2"; shift 2 ;;
+    --recreate-services) RECREATE_SERVICES="$2"; RECREATE_SERVICES_SET=true; shift 2 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -284,11 +290,14 @@ up() {
     return 0
   fi
   compose up -d --remove-orphans --no-recreate
-  if [ "$(meta recreate_drifted_running)" = true ]; then
-    (cd "$COMPOSE_DIR" && bash "$DIR/recreate-drifted-services.sh" --running)
-  else
-    (cd "$COMPOSE_DIR" && bash "$DIR/recreate-drifted-services.sh")
+  local running="" only="" names="$RECREATE_SERVICES"
+  [ "$(meta recreate_drifted_running)" = true ] && running=--running
+  if ! $RECREATE_SERVICES_SET; then
+    names=$(meta recreate_services 2>/dev/null | python3 -c 'import json,sys; print(",".join(json.load(sys.stdin)))' 2>/dev/null || true)
   fi
+  [ -z "$names" ] || only="--only $names"
+  # shellcheck disable=SC2086
+  (cd "$COMPOSE_DIR" && bash "$DIR/recreate-drifted-services.sh" $running $only)
 }
 
 restart() {

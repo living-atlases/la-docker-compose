@@ -18,6 +18,11 @@
 # a data hub project (deploy from its portal), a hybrid deploy line with VM playbooks, and any
 # --limit/--tags/--skip-tags/--check (a bundle is always the whole portal).
 #
+# docker_recreate_services=a,b in the extra vars (TASK-131) is a choice of the APPLY, not of
+# the render: it is taken out of the line before the cache key and the render, and the
+# applier gets it as --recreate-services. Asking to apply a version change in production
+# then costs no render when the bundle is cached.
+#
 # Usage: fast-deploy.sh --inventory-dir DIR --cache-dir DIR [--force-render] [--keep N]
 #                       -- <ansiblew arguments, as the toolkit's deploy passes them>
 # Prints FAST-DEPLOY lines (key, cache hit or render, timings) and the applier's output.
@@ -78,6 +83,37 @@ import json, os, shlex, sys
 line, inv_dir, work = sys.argv[1], sys.argv[2], sys.argv[3]
 d = json.load(open(line))
 argv, env = d["argv"], d["env"]
+# docker_recreate_services is the apply's: out of the argv (so out of the key and the render).
+recreate = []
+def strip_recreate(v):
+    try:
+        j = json.loads(v)
+    except ValueError:
+        j = None
+    if isinstance(j, dict):
+        if "docker_recreate_services" in j:
+            r = j.pop("docker_recreate_services")
+            recreate.extend(r if isinstance(r, list) else str(r).split(","))
+        return json.dumps(j) if j else ""
+    kept = []
+    for tok in shlex.split(v):
+        if tok.startswith("docker_recreate_services="):
+            recreate.extend(tok.split("=", 1)[1].split(","))
+        else:
+            kept.append(tok)
+    return " ".join(kept)
+clean, i = [], 0
+while i < len(argv):
+    if argv[i] in ("-e", "--extra-vars") and i + 1 < len(argv):
+        v = strip_recreate(argv[i + 1])
+        if v:
+            clean += [argv[i], v]
+        i += 2
+        continue
+    clean.append(argv[i]); i += 1
+argv = d["argv"] = clean
+json.dump(d, open(line, "w"))
+open(os.path.join(work, "recreate"), "w").write(",".join(s.strip() for s in recreate if s.strip()))
 invs, extra, plays, user, refused = [], [], [], "", []
 i = 0
 while i < len(argv):
@@ -176,7 +212,9 @@ ls -1dt "$CACHE_DIR"/*/ 2>/dev/null | tail -n +"$((KEEP + 1))" | while read -r o
 # 5. Apply.
 s=$(date +%s)
 rc=0
-bash "$APPLY" --export-dir "$out/export" --hosts "$out/hosts" ${user:+--ssh-user "$user"} || rc=$?
+recreate=$(cat "$work/recreate")
+bash "$APPLY" --export-dir "$out/export" --hosts "$out/hosts" ${user:+--ssh-user "$user"} \
+  ${recreate:+--recreate-services "$recreate"} || rc=$?
 d=$(( $(date +%s) - s )); total=$(( $(date +%s) - t0 ))
 echo "FAST-DEPLOY step=apply seconds=$d ($(human "$d")) rc=$rc"
 echo "FAST-DEPLOY step=total seconds=$total ($(human "$total")) rc=$rc"

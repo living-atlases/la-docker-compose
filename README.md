@@ -494,6 +494,16 @@ scripts/set-service-version.sh --hosts <file with "<inventory host> <ssh target>
 
 It writes the `<SVC>_IMAGE` line (and the `-Dhttp.agent` version of its `JAVA_OPTS`) in the `.env` of each host that runs the service, then `docker compose pull` and `up -d --no-deps` only that service, and waits for its health. The other containers keep running untouched. Hosts without the service are skipped. **Set the same `var=value` in the inventory** (the toolkit's release, or the generated inventory): the next full deploy then renders the same image and environment and recreates nothing. If you don't, the next deploy writes the old version back.
 
+### Applying a changed service in production
+
+In production the deploy runs `up --no-recreate` and does not recreate a running service whose definition changed (new image, env or mounts): it ends with a warning naming those services. To apply the change to some of them, deploy with their compose service names in `docker_recreate_services`:
+
+- `ansiblew` or the LA Toolkit's deploy line: add it to `--extra`, e.g. `--extra="auto_deploy=true docker_recreate_services=collectory,alerts"`.
+- LA Toolkit: or add `docker_recreate_services=collectory,alerts` under `[all:vars]` in the portal's Ansible Extras for that deploy, and remove it afterwards.
+- `ansible-playbook`: `-e docker_recreate_services=collectory,alerts`.
+
+Only those services are recreated, each one if its definition changed, and nothing else. If one of them is still on the old definition afterwards, or a name is not a service of any host, the deploy fails. The fast deploy takes it the same way, and it does not cause a new render. The drift warning prints these lines with the service names already filled in.
+
 The Jenkins parameter `TEST_REDEPLOY` verifies the contract end-to-end: after a
 green deploy it seeds canary data, probes nginx availability every second,
 re-runs the playbooks without cleaning, and fails the build on any data loss,
@@ -547,11 +557,7 @@ To turn it off from the **LA Toolkit**:
 
 A fast deploy neither installs nor removes it: the bundle applier does not run Ansible.
 
-In production (`la_env=production`) a redeploy does not recreate running containers (`docker_recreate_drifted` is off), so an existing biocache-hub keeps its old healthcheck. To pick up the new one, recreate it once, in a maintenance window:
-
-```bash
-cd /data/docker-compose && docker compose up -d --no-deps biocache-hub
-```
+In production (`la_env=production`) a redeploy does not recreate running containers (`docker_recreate_drifted` is off), so an existing biocache-hub keeps its old healthcheck. To pick up the new one, recreate it once, in a maintenance window, by deploying with `docker_recreate_services=biocache-hub` (see [Applying a changed service in production](#applying-a-changed-service-in-production)).
 
 | Variable | Default | |
 | --- | --- | --- |

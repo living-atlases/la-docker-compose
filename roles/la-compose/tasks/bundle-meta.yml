@@ -22,6 +22,7 @@
         'la_env': la_env | default('ci'),
         'force_recreate': docker_force_recreate | default(false) | bool,
         'recreate_drifted_running': docker_recreate_drifted | bool,
+        'recreate_services': docker_recreate_services_list,
         'allow_service_removal': allow_service_removal | default(false) | bool,
         'pull': docker_registry | default('') != '',
         'pull_policy': la_compose_pull_policy | default('missing'),

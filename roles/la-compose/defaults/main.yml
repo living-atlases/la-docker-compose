@@ -734,6 +734,17 @@ config_change_restart: true
 # drift warning stays and the operator recreates deliberately.
 docker_recreate_drifted: "{{ (la_env | default('ci')) != 'production' }}"
 
+# The services to recreate when their definition changed, by compose service name
+# (collectory, biocache-hub...: what the drift warning prints), comma-separated or a list.
+# The production way to apply a version change: those services restart, nothing else is
+# recreated; one still drifted afterwards fails the deploy, and a name no host has fails
+# it too (TASK-131). Pass it for the deploy that needs it (ansiblew --extra, -e), don't
+# leave it in the inventory. Same in the fast deploy, where it does not change the render.
+docker_recreate_services: ""
+docker_recreate_services_list: >-
+  {{ (docker_recreate_services if docker_recreate_services is not string
+      else docker_recreate_services.split(',')) | map('trim') | select | list }}
+
 # Java4Shell (CVE-2026-114938): RCE pre-auth in HotSpot of JDK 17.0.6..17.0.27 on CPUs with
 # AVX-512 VBMI. Until upstream Temurin images are corrected, the mitigation is to turn off the
 # Base64 intrinsic. It goes in JAVA_TOOL_OPTIONS because the JVM reads it whatever the image's
