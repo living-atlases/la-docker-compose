@@ -115,12 +115,14 @@ pass "a requested service that stays drifted fails (exit 3)"
 # off in production (the non-destructive redeploy contract keeps only the drift warning);
 # --only comes from docker_recreate_services in the role and in the bundle applier alike.
 cd "$OLDPWD"
-grep -q "recreate-drifted-services.sh{{ ' --running' if docker_recreate_drifted" roles/la-compose/tasks/main.yml ||
-  fail "main.yml does not gate --running on docker_recreate_drifted"
-grep -q "docker_recreate_services_list | join(',')" roles/la-compose/tasks/main.yml ||
-  fail "main.yml does not pass docker_recreate_services as --only"
+grep -q "recreate-drifted-services.sh{{ ' --running' if docker_recreate_drifted" roles/la-compose/tasks/recreate-drifted.yml ||
+  fail "recreate-drifted.yml does not gate --running on docker_recreate_drifted"
+grep -q "docker_recreate_services_list | join(',')" roles/la-compose/tasks/recreate-drifted.yml ||
+  fail "recreate-drifted.yml does not pass docker_recreate_services as --only"
 grep -q 'recreate-drifted-services.sh" $running $only' scripts/bundle/host-apply.sh ||
   fail "host-apply.sh does not pass --only"
+grep -q "include_tasks: recreate-drifted.yml" roles/la-compose/tasks/main.yml ||
+  fail "main.yml does not include recreate-drifted.yml"
 grep -qx "docker_recreate_drifted: \"{{ (la_env | default('ci')) != 'production' }}\"" roles/la-compose/defaults/main.yml ||
   fail "docker_recreate_drifted is not off by default in production"
 pass "--running is gated on docker_recreate_drifted, off in production"
