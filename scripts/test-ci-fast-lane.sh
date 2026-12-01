@@ -24,6 +24,10 @@ bad() { echo "[FAIL] $*"; fail=1; }
 # 1. Jenkinsfile.fast delegates to the script, so a local run is the CI run.
 grep -q 'bash scripts/ci-fast-lane.sh' "$FAST" || bad "Jenkinsfile.fast does not call scripts/ci-fast-lane.sh"
 
+# 1b. The job holds the file inline: it must check the repo out itself.
+grep -qE "git url: 'https://github.com/living-atlases/la-docker-compose(\.git)?', branch: 'main'" "$FAST" \
+    || bad "Jenkinsfile.fast has no git checkout of main (the inline job has no SCM of its own)"
+
 # 2. ...and touches no host: no ssh, no inventory, no ansible-playbook of its own.
 grep -nE '\bssh\b|ansible-playbook|INVENTORY|TARGET_HOSTS|ala-install-docker-tests' "$FAST" \
     | grep -v '^\s*[0-9]*:\s*//' | grep -q . && bad "Jenkinsfile.fast reaches for hosts or the deploy tree"

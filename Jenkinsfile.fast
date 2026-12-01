@@ -6,13 +6,17 @@
 // ala-install submodule and the agent's own docker are enough. All the work is
 // in scripts/ci-fast-lane.sh, so a local run is the same run.
 //
-// Job setup: Pipeline from SCM, this repo, branch main, script path
-// Jenkinsfile.fast. The pollSCM trigger below registers on the first build.
+// Job setup: the job 'la-docker-compose-fast' holds this file INLINE (not
+// "Pipeline from SCM"), so it checks the repo out itself and the same file
+// works either way. After changing this file, paste it into the job's config.
+// The pollSCM trigger registers on the first build, and polls the git step's
+// checkout.
 
 pipeline {
     agent any
 
     options {
+        skipDefaultCheckout()
         disableConcurrentBuilds()
         timestamps()
         ansiColor('xterm')
@@ -26,6 +30,11 @@ pipeline {
     }
 
     stages {
+        stage('Checkout') {
+            steps {
+                git url: 'https://github.com/living-atlases/la-docker-compose.git', branch: 'main'
+            }
+        }
         stage('Fast checks') {
             steps {
                 sh 'bash scripts/ci-fast-lane.sh --venv "$WORKSPACE/.venv-molecule" --logs "$WORKSPACE/run-tests-logs" -j 4'
