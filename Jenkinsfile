@@ -1072,6 +1072,9 @@ EOF
                     # Renders the templates, ~1s.
                     VENV_MOLECULE="$VENV_MOL" bash scripts/test-java4shell-flag.sh
                     bash scripts/test-nginx-h2-cve.sh
+                    # certs-init leaves the l-a.site private key 0600 (also over an old 0644 one),
+                    # and cert-validator and a real nginx still read it and serve TLS. ~15s.
+                    ANSIBLE_PLAYBOOK="$VENV_MOL/bin/ansible-playbook" bash scripts/test-certs-init-privkey.sh
                     # bie_index_argument_blocking, rendered through nginx_vhost into a real
                     # nginx and probed: small pages pass, anything else is a 403. ~5s.
                     bash scripts/test-bie-index-arg-bounds.sh

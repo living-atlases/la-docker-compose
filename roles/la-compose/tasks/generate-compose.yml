@@ -4328,12 +4328,15 @@
 # fresh one would serve (build #403: a hub's banner.html/footer.html, mounted from a
 # volume nginx never remounted). Scoped to nginx alone -- stateless, no
 # uptime to protect, same reasoning as the sibling task's own comment.
+# certs-init too: it is a one-shot, and `up --no-recreate` only RESTARTS its exited
+# container with the command frozen in it, so a change to that command (the private
+# key going from 0644 to 0600) would never reach a host that already ran it.
 - name: "nginx: recreate if its own definition drifted (use_la_site_certs branch)"
   ansible.builtin.shell: |
     cd "{{ docker_compose_data_dir }}"
     drift=""
     while read -r svc want; do
-      case "$svc" in nginx) ;; *) continue ;; esac
+      case "$svc" in nginx|certs-init) ;; *) continue ;; esac
       cid=$(docker compose ps -aq "$svc" 2>/dev/null | head -1)
       [ -n "$cid" ] || continue
       have=$(docker inspect -f '{{ '{{' }} index .Config.Labels "com.docker.compose.config-hash" {{ '}}' }}' "$cid" 2>/dev/null)

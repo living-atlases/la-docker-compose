@@ -40,7 +40,10 @@ services:
     profiles: [infra, core-auth, app-core, full]
     extra_hosts: {{ docker_extra_hosts_dict | default({}) | to_json }}
     entrypoint: /bin/sh
-    command: -c 'set -e && echo "[*] Checking source certificates in image..." && ls -lah /certs/ && test -f /certs/fullchain.pem && test -s /certs/fullchain.pem && test -f /certs/privkey.pem && test -s /certs/privkey.pem && echo "[OK] Source certificates validated" && echo "[*] Extracting certificates to volume (writing to {{ la_site_certs_out }})..." && mkdir -p "{{ la_site_certs_out }}" && cat /certs/fullchain.pem > "{{ la_site_certs_out }}/fullchain.pem" && cat /certs/privkey.pem > "{{ la_site_certs_out }}/privkey.pem" && (cat /certs/chain.pem > "{{ la_site_certs_out }}/chain.pem" 2>/dev/null || true) && chmod 644 {{ la_site_certs_out }}/*.pem && echo "[*] Extracted certificates:" && ls -lahR /out/ && test -s "{{ la_site_certs_out }}/fullchain.pem" && test -s "{{ la_site_certs_out }}/privkey.pem" && echo "[SUCCESS] Certificates extracted successfully"'
+    # privkey.pem stays root-only (0600): nginx's master and cert-validator run as root and
+    # are its only readers. umask covers a fresh volume; the explicit chmod covers a volume
+    # an older certs-init left at 0644, since `cat >` keeps an existing file's mode.
+    command: -c 'set -e && echo "[*] Checking source certificates in image..." && ls -lah /certs/ && test -f /certs/fullchain.pem && test -s /certs/fullchain.pem && test -f /certs/privkey.pem && test -s /certs/privkey.pem && echo "[OK] Source certificates validated" && echo "[*] Extracting certificates to volume (writing to {{ la_site_certs_out }})..." && mkdir -p "{{ la_site_certs_out }}" && cat /certs/fullchain.pem > "{{ la_site_certs_out }}/fullchain.pem" && (umask 077 && cat /certs/privkey.pem > "{{ la_site_certs_out }}/privkey.pem") && chmod 600 "{{ la_site_certs_out }}/privkey.pem" && (cat /certs/chain.pem > "{{ la_site_certs_out }}/chain.pem" 2>/dev/null || true) && chmod 644 "{{ la_site_certs_out }}/fullchain.pem" && (chmod 644 "{{ la_site_certs_out }}/chain.pem" 2>/dev/null || true) && echo "[*] Extracted certificates:" && ls -lahR /out/ && test -s "{{ la_site_certs_out }}/fullchain.pem" && test -s "{{ la_site_certs_out }}/privkey.pem" && echo "[SUCCESS] Certificates extracted successfully"'
     volumes:
       - la-site-certs:/out
     networks:

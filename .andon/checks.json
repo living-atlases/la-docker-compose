@@ -486,6 +486,15 @@
         "scripts/test-bie-index-arg-bounds.sh"
       ],
       "run": "bash scripts/test-bie-index-arg-bounds.sh"
+    },
+    {
+      "match": [
+        "roles/la-compose/templates/docker-compose/infrastructure/nginx.yml.j2",
+        "roles/la-compose/templates/cert-validator.sh",
+        "roles/la-compose/tasks/generate-compose.yml",
+        "scripts/test-certs-init-privkey.sh"
+      ],
+      "run": "bash scripts/test-certs-init-privkey.sh"
     }
   ],
   "ignore": [

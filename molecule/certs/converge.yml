@@ -39,6 +39,7 @@
     docker_extra_hosts_dict: {}
     nginx_docker_internal_aliases: false
     server_tz: "Europe/Madrid"
+    host_private_ip: "127.0.0.1"
     ssl_cert_file: "fullchain.pem"
     ssl_key_file: "privkey.pem"
 
