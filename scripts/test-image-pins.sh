@@ -108,7 +108,7 @@ cat >"$tmp/play.yml" <<'PLAY'
   gather_facts: false
   roles: [pins]
 PLAY
-printf 'localhost ansible_connection=local ansible_python_interpreter=%s\n' "$(command -v python3)" >"$tmp/inv.ini"
+printf 'localhost ansible_connection=local ansible_become=false ansible_python_interpreter=%s\n' "$(command -v python3)" >"$tmp/inv.ini"
 
 compose() {  # collectory-ref pipelines-ref
   cat >"$tmp/cd/docker-compose.yml" <<'YML'

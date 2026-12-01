@@ -361,7 +361,9 @@ docker_service_images:
   - {env: DOI_SERVICE_IMAGE, var: doi_service_version}
   - {env: ECODATA_IMAGE, var: ecodata_version}
   - {env: GEONETWORK_IMAGE, var: geonetwork_image_tag}
-  - {env: GEOSERVER_IMAGE, var: geoserver_image, kind: image}
+  # geoserver_version also picks the extensions mounted and official vs -brotli image;
+  # geoserver_image / geoserver_image_tag override the reference.
+  - {env: GEOSERVER_IMAGE, var: geoserver_version, kind: derived}
   - {env: IMAGE_SERVICE_IMAGE, var: image_service_version}
   - {env: LOGGER_SERVICE_IMAGE, var: logger_version}
   - {env: NAMEMATCHING_SERVICE_IMAGE, var: namematching_docker_tag}

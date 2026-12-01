@@ -251,7 +251,6 @@
     - name: Check that the rendered images are pinned
       ansible.builtin.include_tasks: check-image-pins.yml
       tags:
-        - always
         - docker-compose
 
     # Emit e2e-targets.json (inventory-driven public URL manifest) alongside the compose
@@ -751,45 +750,9 @@
         # production applies a version change to the services the operator names, and
         # nothing else). A named service still drifted afterwards exits 3 and fails the
         # deploy. The drift left behind is printed with the exact way to apply it.
-        - name: "Post-up: recreate containers whose definition changed"
-          ansible.builtin.script: >-
-            recreate-drifted-services.sh{{ ' --running' if docker_recreate_drifted | default(false) | bool else '' }}{{
-            (' --only ' ~ (docker_recreate_services_list | join(',') | quote)) if docker_recreate_services_list else '' }}
-          args:
-            chdir: "{{ docker_compose_data_dir }}"
-            executable: /bin/bash
-          become: true
-          register: drift_recreate
-          changed_when: "'recreated 0' not in drift_recreate.stdout"
+        - name: "Post-up: recreate drifted services (one-shots, --running, docker_recreate_services)"
+          ansible.builtin.include_tasks: recreate-drifted.yml
           when: not (docker_force_recreate | default(false) | bool)
-
-        - name: "Post-up: surface the service-definition drift left unapplied"
-          ansible.builtin.debug:
-            msg: "{{ drift_recreate.stdout_lines | select('match', '^WARN:') | list }}"
-          when:
-            - drift_recreate.stdout is defined
-            - "'WARN:' in drift_recreate.stdout"
-
-        # A name no host of the portal has is a typo: without this, the deploy would end
-        # green having applied nothing. Each host only knows its own services, so the
-        # check is across the play's docker_compose hosts.
-        - name: "Post-up: every service in docker_recreate_services exists on some host"
-          ansible.builtin.assert:
-            that: _unknown | length == 0
-            fail_msg: >-
-              docker_recreate_services: {{ _unknown | join(', ') }} is not a service of any
-              host (compose service names, as the drift warning prints them).
-            quiet: true
-          vars:
-            _present: >-
-              {{ ansible_play_hosts | map('extract', hostvars, ['drift_recreate', 'stdout_lines'])
-                 | select('defined') | flatten | select('match', '^present ')
-                 | map('regex_replace', '^present ', '') | list }}
-            _unknown: "{{ docker_recreate_services_list | difference(_present) }}"
-          run_once: true
-          when:
-            - docker_recreate_services_list | length > 0
-            - not (docker_force_recreate | default(false) | bool)
 
       rescue:
         - name: "Deploy failure: capture container diagnostics to /tmp/la-docker-deploy-failure.log"

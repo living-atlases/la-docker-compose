@@ -79,7 +79,7 @@ for a in "$@"; do [ "$a" = --nodryrun ] || aw_args+=("$a"); done
 
 # 2. Its parts, and what v1 refuses.
 python3 - "$work/line.json" "$INV_DIR" "$work" <<'PY'
-import json, os, shlex, sys
+import json, os, re, shlex, sys
 line, inv_dir, work = sys.argv[1], sys.argv[2], sys.argv[3]
 d = json.load(open(line))
 argv, env = d["argv"], d["env"]
@@ -95,13 +95,11 @@ def strip_recreate(v):
             r = j.pop("docker_recreate_services")
             recreate.extend(r if isinstance(r, list) else str(r).split(","))
         return json.dumps(j) if j else ""
-    kept = []
-    for tok in shlex.split(v):
-        if tok.startswith("docker_recreate_services="):
-            recreate.extend(tok.split("=", 1)[1].split(","))
-        else:
-            kept.append(tok)
-    return " ".join(kept)
+    # k=v form: take the one token out, leave the rest of the string as it was (quoting).
+    pat = re.compile(r"(?:^|\s)docker_recreate_services=(\S+)")
+    for m in pat.finditer(v):
+        recreate.extend(m.group(1).strip("'\"").split(","))
+    return pat.sub("", v).strip()
 clean, i = [], 0
 while i < len(argv):
     if argv[i] in ("-e", "--extra-vars") and i + 1 < len(argv):

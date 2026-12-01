@@ -9,7 +9,7 @@
 {% set brand_gate = 'wait-for-branding' ~ (inst.suffix if inst.has_branding | default(true) else '') %}
 services:
   regions{{ inst.suffix }}:
-    image: ${REGIONS{{ inst.suffix | upper | replace('-', '_') }}_IMAGE:-{% set svc_reg = regions_registry | default(docker_registry | default('')) %}{{ svc_reg }}{% if svc_reg %}/{% endif %}regions:{{ regions_version | default('latest') }}}
+    image: ${REGIONS{{ inst.suffix | upper | regex_replace('[^A-Z0-9]', '_') }}_IMAGE:-{% set svc_reg = regions_registry | default(docker_registry | default('')) %}{{ svc_reg }}{% if svc_reg %}/{% endif %}regions:{{ regions_version | default('latest') }}}
     container_name: {{ regions_docker_host | default('la_regions') }}{{ inst.suffix }}
     profiles: [app-core, full]
     extra_hosts: {{ docker_extra_hosts_dict | default({}) | to_json }}

@@ -15,10 +15,10 @@
     {{ docker_service_images | to_json | quote }}
   args:
     executable: python3
+  become: true   # infrastructure/*.yml with passwords are 0600
   register: image_pins_raw
   changed_when: false
   tags:
-    - always
     - docker-compose
 
 - name: "Image pins: split the exempt ones"
@@ -28,7 +28,6 @@
   vars:
     _all: "{{ image_pins_raw.stdout | from_json }}"
   tags:
-    - always
     - docker-compose
 
 - name: "Image pins: floating images (production refuses them)"
@@ -46,7 +45,6 @@
     - image_pins_floating | length > 0
     - _prod | bool
   tags:
-    - always
     - docker-compose
 
 - name: "Image pins: floating images (warning outside production)"
@@ -58,5 +56,4 @@
     - image_pins_floating | length > 0
     - (la_env | default('ci')) != 'production'
   tags:
-    - always
     - docker-compose

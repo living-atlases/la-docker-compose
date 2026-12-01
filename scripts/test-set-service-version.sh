@@ -154,10 +154,25 @@ eval "${*/sudo /}"
 SH
 chmod +x "$tmp/bin/fake-ssh"
 printf 'h1 user@h1\nh2 user@h2\n' >"$tmp/hosts"
-out=$(FAKE_SSH_LOG="$tmp/ssh.log" LA_SSH="$tmp/bin/fake-ssh" bash "$SCRIPT" --hosts "$tmp/hosts" \
-  --compose-dir "$tmp/cd" --no-pull --timeout 60 collectory_version=6.3.2 2>&1) || fail "fan-out failed: $out"
+rc=0; out=$(FAKE_SSH_LOG="$tmp/ssh.log" LA_SSH="$tmp/bin/fake-ssh" bash "$SCRIPT" --hosts "$tmp/hosts" \
+  --compose-dir "$tmp/cd" --no-pull --timeout 60 collectory_version=6.3.2 2>&1) || rc=$?
 [ "$(wc -l <"$tmp/ssh.log")" = 2 ] && grep -q '^user@h1 .*--env COLLECTORY_IMAGE --kind tag' "$tmp/ssh.log" ||
   fail "fan-out did not reach each host with the resolved variable: $(cat "$tmp/ssh.log")"
 echo "$out" | grep -q '^\[h2\] SET-VERSION .*SKIP' || fail "host output not prefixed: $out"
-echo "$out" | grep -q 'collectory_version=6.3.2' || fail "the inventory contract is not printed: $out"
-pass "fan-out: every host gets the variable the controller resolved, and the inventory contract is printed"
+[ "$rc" = 1 ] && echo "$out" | grep -q 'no host runs a service of COLLECTORY_IMAGE' ||
+  fail "every host skipping ended rc=$rc, not a failure: $out"
+pass "fan-out: every host gets the variable the controller resolved; all hosts skipping is a failure"
+
+printf 'docker_service_images:\n  - {env: A_SVC_IMAGE, var: a_svc_version}\n' >"$tmp/table.yml"
+out=$(LA_SERVICE_IMAGES_TABLE="$tmp/table.yml" FAKE_SSH_LOG="$tmp/ssh.log" LA_SSH="$tmp/bin/fake-ssh" bash "$SCRIPT" \
+  --host h1 --compose-dir "$tmp/cd" --timeout 120 a_svc_version=3.20 2>&1) || fail "fan-out apply failed: $out"
+echo "$out" | grep -q '^\[h1\] SET-VERSION .*services=a image=alpine:3.20 rc=0' || fail "fan-out did not apply: $out"
+echo "$out" | grep -q 'a_svc_version=3.20' || fail "the inventory contract is not printed: $out"
+pass "fan-out applies where the service runs and prints the inventory contract"
+
+cp "$tmp/cd/.env" "$tmp/env-before"
+if out=$(RETRY_DELAY=0 bash "$SCRIPT" --compose-dir "$tmp/cd" --env A_SVC_IMAGE --kind tag a_svc_version=0.0.0-does-not-exist 2>&1); then
+  fail "a tag that does not exist was accepted: $out"
+fi
+cmp -s "$tmp/env-before" "$tmp/cd/.env" || fail ".env not restored after a failed pull"
+pass "a failed pull (wrong tag) restores the .env"

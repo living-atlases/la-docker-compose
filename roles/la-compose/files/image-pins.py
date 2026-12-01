@@ -46,6 +46,9 @@ def row(env):
 
 
 includes = []
+if not os.path.isfile(os.path.join(compose_dir, "docker-compose.yml")):
+    print("[]")
+    sys.exit(0)
 with open(os.path.join(compose_dir, "docker-compose.yml")) as f:
     inside = False
     for line in f:

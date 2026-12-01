@@ -133,4 +133,7 @@ rm -rf "$tmp/cache"/*
 fd -- --alainstall=/ai --nodryrun --ladocker=/lad "--extra=auto_deploy=true docker_recreate_services=collectory" --user ubuntu all || fail "9: render run failed"
 grep -q '^render .*docker_recreate_services' "$tmp/calls" && fail "9: docker_recreate_services reached the render"
 grep -q '^render .*--extra-vars auto_deploy=true --extra-vars' "$tmp/calls" || { cat "$tmp/calls" >&2; fail "9: the other extra vars were lost"; }
+fd -- --alainstall=/ai --nodryrun --ladocker=/lad "--extra=auto_deploy=true msg=\"a b\" docker_recreate_services=collectory" --user ubuntu all || fail "9: quoted run failed"
+grep -q '^render .*--extra-vars auto_deploy=true msg="a b" --extra-vars target=all' "$tmp/calls" ||
+  { cat "$tmp/calls" >&2; fail "9: the rest of the extra vars lost their quoting"; }
 pass "docker_recreate_services goes to the apply, not to the cache key nor the render"

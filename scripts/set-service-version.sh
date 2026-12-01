@@ -93,10 +93,11 @@ if [ "${#TARGETS[@]}" -gt 0 ]; then
   done
   q=$(printf '%q ' "${rest[@]}" --env "$ENV_NAMES" --kind "$KIND")
   pids=(); names=()
+  logs=$(mktemp -d); trap 'rm -rf "$logs"' EXIT
   for t in "${TARGETS[@]}"; do
     ih=${t%% *}; target=${t#* }
     # shellcheck disable=SC2086
-    ( $SSH $SSH_OPTS "$target" "sudo bash -s -- $q" <"$0" 2>&1 | sed -u "s/^/[$ih] /"; exit "${PIPESTATUS[0]}" ) &
+    ( $SSH $SSH_OPTS "$target" "sudo bash -s -- $q" <"$0" 2>&1 | sed -u "s/^/[$ih] /" | tee "$logs/$ih"; exit "${PIPESTATUS[0]}" ) &
     pids+=("$!"); names+=("$ih")
   done
   failed=0
@@ -107,6 +108,9 @@ if [ "${#TARGETS[@]}" -gt 0 ]; then
   echo "Keep the inventory in agreement: $VAR=$VALUE (toolkit: the release/variable of the portal;"
   echo "otherwise: the generated inventory), or the next full deploy brings the old version back."
   [ "$failed" -eq 0 ] || { echo "SET-VERSION FAILED on $failed host(s)"; exit 1; }
+  # Every host said SKIP: a wrong host list, or the service is not deployed. Not a success.
+  grep -qh 'SET-VERSION .* services=.* rc=0$' "$logs"/* ||
+    { echo "SET-VERSION FAILED: no host runs a service of $ENV_NAMES"; exit 1; }
   exit 0
 fi
 
@@ -213,7 +217,12 @@ fi
 
 result() { echo "SET-VERSION host=$host var=$VAR services=$(IFS=,; echo "${svcs[*]}") image=${ref_of[${env_of[${svcs[0]}]}]} rc=$1"; }
 if $PULL; then
-  for i in 1 2 3; do compose pull --quiet "${svcs[@]}" && break; [ "$i" -lt 3 ] || { result 1; exit 1; }; sleep 10; done
+  # A wrong tag fails here, before anything changed: put the .env back.
+  for i in 1 2 3; do
+    compose pull --quiet "${svcs[@]}" && break
+    [ "$i" -lt 3 ] || { mv .env.set-version.bak .env; echo "pull failed: .env restored"; result 1; exit 1; }
+    sleep "${RETRY_DELAY:-10}"
+  done
 fi
 compose up -d --no-deps "${svcs[@]}"
 
