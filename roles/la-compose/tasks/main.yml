@@ -798,10 +798,16 @@
         - name: "Deploy failure: capture container diagnostics to /tmp/la-docker-deploy-failure.log"
           ansible.builtin.shell: |
             set +e
+            # Container logs can carry credentials: not for every local user (TASK-138).
+            # rm, not truncate: an old dump keeps its 0644 through `: >`.
+            umask 077
             FULL=/tmp/la-docker-deploy-failure.log
             ROOT=/tmp/la-docker-deploy-failure.root.log
+            rm -f "$FULL" "$ROOT"
             : > "$FULL"
             : > "$ROOT"
+            # The deploy runs as root; the operator who ran it reads these (watch-and-test.sh).
+            chown {{ docker_compose_userid }}:{{ docker_compose_usergid }} "$FULL" "$ROOT"
             {
               echo "==== Docker Compose deploy FAILED at $(date -Iseconds) ===="
               echo

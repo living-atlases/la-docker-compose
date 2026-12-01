@@ -2859,7 +2859,7 @@
   ansible.builtin.template:
     src: docker-compose.env.j2
     dest: "{{ docker_compose_data_dir }}/.env"
-    mode: '0644'
+    mode: '0600'
     owner: "{{ docker_compose_userid }}"
     group: "{{ docker_compose_usergid }}"
   tags:
@@ -2877,6 +2877,16 @@
     mode: '0600'
     owner: "{{ docker_compose_userid }}"
     group: "{{ docker_compose_usergid }}"
+  tags:
+    - docker-compose
+
+# force: no above leaves an existing file alone, mode included: a .env-custom made
+# before it was 0600, or chmod'ed by hand, keeps the operator's passwords readable by
+# every local user (TASK-138). Only the mode is touched, never the content.
+- name: Keep .env-custom private (0600) on an existing portal
+  ansible.builtin.file:
+    path: "{{ docker_compose_data_dir }}/.env-custom"
+    mode: '0600'
   tags:
     - docker-compose
 
@@ -3214,7 +3224,7 @@
   ansible.builtin.template:
     src: docker-compose/infrastructure/mysql.yml.j2
     dest: "{{ docker_compose_data_dir }}/infrastructure/mysql.yml"
-    mode: '0644'
+    mode: '0600'
     owner: "{{ docker_compose_userid }}"
     group: "{{ docker_compose_usergid }}"
   when: enable_mysql | bool
@@ -3987,7 +3997,7 @@
   ansible.builtin.template:
     src: docker-compose/services/alerts.yml.j2
     dest: "{{ docker_compose_data_dir }}/services/alerts.yml"
-    mode: '0644'
+    mode: '0600'
     owner: "{{ docker_compose_userid }}"
     group: "{{ docker_compose_usergid }}"
   when: "'alerts' in services_enabled"
@@ -4096,7 +4106,7 @@
   ansible.builtin.template:
     src: docker-compose/services/geoserver.yml.j2
     dest: "{{ docker_compose_data_dir }}/services/geoserver.yml"
-    mode: '0644'
+    mode: '0600'
     owner: "{{ docker_compose_userid }}"
     group: "{{ docker_compose_usergid }}"
   when: "'geoserver' in services_enabled"
@@ -4142,7 +4152,7 @@
   ansible.builtin.template:
     src: docker-compose/services/geonetwork.yml.j2
     dest: "{{ docker_compose_data_dir }}/services/geonetwork.yml"
-    mode: '0644'
+    mode: '0600'
     owner: "{{ docker_compose_userid }}"
     group: "{{ docker_compose_usergid }}"
   when: "'geonetwork' in services_enabled"

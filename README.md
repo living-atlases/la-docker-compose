@@ -343,7 +343,10 @@ are redundant now but harmless, since a later `-D` on the command line wins.
   (`force: no`) and never overwrites it. Compose loads `.env` then `.env-custom`
   (`COMPOSE_ENV_FILES=.env,.env-custom`, wired by the role), so `.env-custom`
   wins. For manual runs, `export COMPOSE_ENV_FILES=.env,.env-custom` first.
-  Requires Docker Compose ≥ v2.24.
+  Requires Docker Compose ≥ v2.24. Both files hold passwords and are `0600`,
+  owned by `docker_container_uid` (1000): run compose by hand as that user or
+  with `sudo`. So are the compose files with an inline password (`mysql.yml`,
+  `alerts.yml`, `geoserver.yml`, `geonetwork.yml`).
 - **Per-service app config (Spring Boot).** Services logger, alerts,
   image-service, doi, regions, data-quality, spatial-service, spatial-hub,
   ecodata, biocollect start with

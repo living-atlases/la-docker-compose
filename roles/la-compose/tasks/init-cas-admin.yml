@@ -235,7 +235,7 @@
       ansible.builtin.template:
         src: cas-setup/oidc-services.js.j2
         dest: "{{ docker_compose_data_dir }}/cas-setup/oidc-services.js"
-        mode: "0644"
+        mode: "0600"
       tags:
         - cas-admin
         - oidc
