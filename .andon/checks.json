@@ -495,6 +495,27 @@
         "scripts/test-certs-init-privkey.sh"
       ],
       "run": "bash scripts/test-certs-init-privkey.sh"
+    },
+    {
+      "match": [
+        "scripts/run-tests.sh",
+        "scripts/test-run-tests.sh"
+      ],
+      "run": "bash scripts/test-run-tests.sh"
+    },
+    {
+      "match": [
+        "scripts/test-solr-collection-gate.sh",
+        "roles/la-compose/templates/docker-compose/infrastructure/wait-for-solr-collection.yml.j2"
+      ],
+      "run": "bash scripts/test-solr-collection-gate.sh"
+    },
+    {
+      "match": [
+        "scripts/test-ansible-version-pin.sh",
+        "ansible-constraints.txt"
+      ],
+      "run": "VENV_MOLECULE=.venv-molecule bash scripts/test-ansible-version-pin.sh"
     }
   ],
   "ignore": [

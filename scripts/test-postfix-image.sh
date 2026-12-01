@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# run-tests: docker network
 # The boky/postfix tag postfix.yml.j2 defaults to, as a deploy meets it:
 #   1. Debian with `nc`, which the compose healthcheck runs;
 #   2. libbrotli1 at or above the fixed build for its release (CVE-2026-111497);

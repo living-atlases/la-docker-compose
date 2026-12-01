@@ -1,4 +1,5 @@
 #!/bin/bash
+# run-tests: docker
 #
 # test-java-opts-wiring.sh
 #
@@ -63,7 +64,7 @@ src, dst = sys.argv[1], sys.argv[2]
 env = Environment(undefined=ChainableUndefined)
 out = env.from_string(open(src).read()).render(
     data_dir="/data", docker_network="internal", sds_nameindex_datestamp="20210811",
-    namematching_service_port=9179, namematching_admin_port=9180,
+    namematching_service_port=9179, namematching_admin_port=9180, namematching_service_replicas=1,
     sensitive_data_service_port=9189, sensitive_data_admin_port=9190)
 open(dst, "w").write(out + "\nnetworks:\n  internal: {}\n")
 PYTHON

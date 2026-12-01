@@ -21,6 +21,7 @@
 # upstream rewording is noticed instead of silently disabling the check.
 #
 # Usage: bash scripts/test-ansible-version-pin.sh [--skip-readme] [VENV_DIR...]
+#        (no VENV_DIR: $VENV_MOLECULE, when set)
 #
 # Exits 0 when the pins agree, 1 otherwise.
 
@@ -43,6 +44,11 @@ for arg in "$@"; do
         *) venvs+=("$arg") ;;
     esac
 done
+
+# Run with no venv (scripts/run-tests.sh does), it checks the tests' venv if one is set.
+if (( ${#venvs[@]} == 0 )) && [[ -n "${VENV_MOLECULE:-}" ]]; then
+    venvs=("$VENV_MOLECULE")
+fi
 
 pinned() { sed -n "s/^$1==\([0-9.]*\)[[:space:]]*$/\1/p" "$CONSTRAINTS"; }
 

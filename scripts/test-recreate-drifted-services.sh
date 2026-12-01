@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# run-tests: docker network
 # roles/la-compose/files/recreate-drifted-services.sh against a real Docker fixture.
 # `up --no-recreate` kept branding-init on its old command after the template gained a
 # chmod (#422, hub assets 0640 -> nginx 403). The script must recreate an exited

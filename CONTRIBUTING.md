@@ -29,12 +29,15 @@ See [Prerequisites](README.md#prerequisites) for the Docker Compose, Node and An
 
 Pick the ones that cover the files you touched. None of them needs a cluster.
 
+A new `scripts/test-*.sh` runs in CI by being there: `scripts/run-tests.sh` finds it by glob, so it is not added to the `Jenkinsfile`. If it needs a docker daemon or the internet, say so in a line of its own, `# run-tests: docker network`; `serial` if it must not run next to another test, `manual <reason>` if it needs a deployed portal.
+
 | You changed | Run |
 |---|---|
 | `roles/la-compose/**`, `molecule/**` | `python3 scripts/check-jinja-syntax.py`, `bash scripts/test-compose-includes.sh`, `molecule test -s unit`, `molecule test -s multihub` |
 | Any Ansible YAML | `ansible-lint` (FQCN names are enforced) |
 | `Jenkinsfile` | `bash scripts/check-jenkinsfile.sh` |
 | A `scripts/foo.sh` with a `scripts/test-foo.sh` next to it | that test |
+| Anything, before a PR | `bash scripts/run-tests.sh --venv .venv-molecule` (every `scripts/test-*.sh`, ~5 min; `--no-docker` to skip the ones that need a daemon) |
 | Rendered config (templates, vars) | `scripts/validate-config-gen.sh` (slow: it renders the whole stack) |
 
 [`.andon/checks.json`](.andon/checks.json) maps file patterns to the check that covers them. It is a good index when you are unsure.

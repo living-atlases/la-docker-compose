@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# run-tests: docker network
 # Prueba scripts/experiments/stick-replica.sh con CONTENEEDORES DE VERDAD, pero en un
 # proyecto compose de juguete: dos replicas sin container_name que imitan la forma del
 # servicio real (puerto de servicio 9179, admin de Dropwizard 9180, healthcheck contra

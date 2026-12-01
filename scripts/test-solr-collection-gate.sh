@@ -47,8 +47,15 @@ failures=0
 
 # 1. The loop is bounded. `while true` on its own is fine; what matters is that
 #    some iteration cap exists, otherwise a data-less install hangs forever.
-if grep -qE '^\s*LIMIT=[0-9]+' "$GATE" && grep -qE '^\s*EMPTY_LIMIT=[0-9]+' "$GATE"; then
-    limit=$(grep -oE '^\s*LIMIT=[0-9]+' "$GATE" | head -1 | grep -oE '[0-9]+')
+#    LIMIT comes from wait_for_solr_collection_limit: its effective value is the role
+#    default, so a template with LIMIT={{ var | default(N) }} is bounded only if the
+#    default in roles/la-compose/defaults/main.yml is a number.
+DEFAULTS="$REPO_DIR/roles/la-compose/defaults/main.yml"
+limit=$(grep -oE '^\s*LIMIT=[0-9]+' "$GATE" | head -1 | grep -oE '[0-9]+' || true)
+if [[ -z "$limit" ]] && grep -qE '^\s*LIMIT=\{\{ *wait_for_solr_collection_limit\b' "$GATE"; then
+    limit=$(sed -n 's/^wait_for_solr_collection_limit: *\([0-9]\+\) *$/\1/p' "$DEFAULTS")
+fi
+if [[ -n "$limit" ]] && grep -qE '^\s*EMPTY_LIMIT=[0-9]+' "$GATE"; then
     empty_limit=$(grep -oE '^\s*EMPTY_LIMIT=[0-9]+' "$GATE" | head -1 | grep -oE '[0-9]+')
     pass "retry limits present (${limit} tries unqueryable, ${empty_limit} empty)"
     # The empty-collection path is walked by every install that has no data, so it has
@@ -88,7 +95,7 @@ trap 'rm -rf "$workdir"' EXIT
 # empty-collection check untestable (found by mutation-testing it).
 sed -n '/^    command:/,/^    restart:/p' "$GATE" \
     | sed -e '1d' -e '$d' -e 's/^      - |$//' -e 's/^        //' \
-    | sed -e 's/\$\$/$/g' -e 's/^LIMIT=[0-9]\+/LIMIT=3/' -e 's/^EMPTY_LIMIT=[0-9]\+/EMPTY_LIMIT=2/' \
+    | sed -e 's/\$\$/$/g' -e 's/^LIMIT=.*/LIMIT=3/' -e 's/^EMPTY_LIMIT=[0-9]\+/EMPTY_LIMIT=2/' \
     > "$workdir/gate.sh"
 
 if [[ ! -s "$workdir/gate.sh" ]]; then

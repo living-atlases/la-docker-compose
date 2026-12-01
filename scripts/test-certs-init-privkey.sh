@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# run-tests: docker network
 # certs-init (use_la_site_certs=true) unpacks the l-a.site certificate into the
 # la-site-certs volume. It used to `chmod 644` every *.pem, private key included, so
 # the key was world-readable inside the volume and in every container mounting it.

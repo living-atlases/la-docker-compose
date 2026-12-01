@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# run-tests: docker network
 # A la_db-backup dump of a real portal failed three times on an empty server before it
 # restored: no CREATE DATABASE, raw NUL bytes in bit(1) columns, and one INSERT over the 64 MB
 # of a default server. This builds a small dump with those three traits (plus a routine and

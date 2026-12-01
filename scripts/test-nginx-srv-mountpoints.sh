@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# run-tests: docker network
 #
 # test-nginx-srv-mountpoints.sh
 #

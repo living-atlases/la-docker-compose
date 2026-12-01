@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# run-tests: docker network
 # infrastructure/db-backup.yml.j2: the mongo job copies EVERY database, in a restorable shape.
 #
 # DB01_NAME was `admin`, so the daily dump held the server's users and nothing else. CAS keeps

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# run-tests: docker
 # infrastructure/postfix.yml.j2 renders every environment value quoted, with `$` doubled:
 #   - the Postfix relay form [smtp.example.org]:587 and passwords with ': ', ' #', or a leading
 #     '*', '&', '!', '%' or '@' parse as the same string, not as a YAML sequence/comment/alias;

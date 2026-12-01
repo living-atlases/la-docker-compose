@@ -936,7 +936,8 @@ In CI this is the `RUN_BIE_IMPORT` Jenkins parameter.
 The [`Jenkinsfile`](Jenkinsfile) is the source of truth for testing and
 deployment in real testing VMs. Its key stages are:
 
-1. **Unit tests** — `molecule test -s unit`.
+1. **Unit tests** — `molecule test -s unit` and `multihub`, then every
+   `scripts/test-*.sh` through `scripts/run-tests.sh`.
 2. **Regenerate inventories** — `yo living-atlas --replay-dont-ask --force`
    (with a fresh `generator-living-atlas` version) produces `lademo-inventory.ini`.
 3. **Run playbooks** — `site.yml` / `config-gen.yml` via `ansiblew` against the

@@ -921,7 +921,6 @@ EOF
                     "$VENV_MOL/bin/pip" install --quiet -c ansible-constraints.txt \
                         molecule ansible-compat ansible ansible-core
                     "$VENV_MOL/bin/pip" check
-                    bash scripts/test-ansible-version-pin.sh --skip-readme "$VENV_MOL"
                     export PATH="$VENV_MOL/bin:$PATH"
                     VENV_MOLECULE="$VENV_MOL" PATH="$VENV_MOL/bin:$PATH" "$VENV_MOL/bin/molecule" test -s unit
 
@@ -932,251 +931,23 @@ EOF
                     # path, seconds.
                     VENV_MOLECULE="$VENV_MOL" PATH="$VENV_MOL/bin:$PATH" "$VENV_MOL/bin/molecule" test -s multihub
 
-                    # Behavioural half of the health-gate regression (the molecule unit
-                    # scenario only asserts the budget arithmetic): one throwaway alpine
-                    # container, ~90s, no inventory and no deployed stack.
-                    bash scripts/test-wait-for-health-converge.sh
-
-                    # A compose include with no task generating it breaks every compose
-                    # command on that host at parse time, which surfaces ~40min into the
-                    # deploy as a failed `pull` and takes the host out of the play (#348).
-                    # Pure text, runs in ~1s.
-                    bash scripts/test-compose-includes.sh
-
-                    # Sibling failure class: the include EXISTS but its guard leaves it out
-                    # on a host whose services depend on it. A cas-only host (auth without
-                    # collectory or bie-hub) got 'cas depends on undefined service
-                    # "wait-for-branding"' and no compose command worked there any more.
-                    bash scripts/test-compose-branding-gate.sh
-
-                    # The migration fetch runs as the ssh user except the PostgreSQL block,
-                    # which runs as postgres: pg_dump died with "Permission denied" on the
-                    # 0700 dump directory and the set came back with the MySQL half only.
-                    bash scripts/test-migration-fetch-pg-dir.sh
-
-                    # The CI calls ansible-playbook itself (not ansiblew), so it has to hand
-                    # over the data-hub inventories: the portal inventory declares each
-                    # hub's groups empty, and with only that one la-compose finds no alias
-                    # and drops the hub -- #397 was green with `hubs: []` and no containers.
-                    # Pure shell, ~1s.
-                    bash scripts/test-hub-inventory-args.sh
-                    bash scripts/test-nginx-vhost-loop-var.sh
-                    # logger_authorize_ip_list reaches logger's remote_address on a compose
-                    # deploy: a stubbed docker around the real migration, ~20s.
-                    bash scripts/test-logger-authorize-ips.sh
-                    # userdetails_authorize_ip_list reaches emmet's authorised_system on a
-                    # compose deploy: without it userdetails 401s every host added to the
-                    # stack and the callers stay silent. Stubbed docker, ~20s.
-                    bash scripts/test-userdetails-authorize-ips.sh
-
-                    # An ala-bootstrap5 app pointed at the Bootstrap 3 branding renders with
-                    # no CSS and nothing fails, so this is the only thing that would catch it.
-                    # Static, ~5s.
-                    bash scripts/test-branding-bs5-url.sh
-                    # The /trove check measures the National Library of Australia's API,
-                    # not this stack: it only exists for a portal that configured Trove.
-                    # Renders the real gatus template, ~10s.
-                    bash scripts/test-gatus-trove-exclude.sh
-                    # Bundle spike: capture/apply against a shimmed docker, ~2s.
-                    bash scripts/test-bundle-spike.sh
-                    # Bundle applier: host-apply/la-bundle-apply against shims, ~3s.
-                    bash scripts/test-bundle-apply.sh
-                    # la-toolkit fast deploy entry point, ~2s.
-                    bash scripts/test-fast-deploy.sh
-                    # Branding leaves one image per build: only the unused tags of this
-                    # render's own repositories go. Fake docker, ~10s.
-                    bash scripts/test-branding-image-cleanup.sh
-                    # Data hubs under a path (hub.l-a.site/records) must serve and probe there.
-                    bash scripts/test-hub-context-path.sh
-                    # The hub healthchecks, executed against a fake curl, go red on a 500 page.
-                    bash scripts/test-hub-healthcheck-exec.sh
-                    # docker_autoheal: order, grace, hourly cap, probes, deploy marker, and a
-                    # replica with no container_name found by its compose label. Fake docker, ~5s.
-                    VENV_MOLECULE="$VENV_MOL" bash scripts/test-la-autoheal.sh
-                    # namematching_service_replicas: 1 renders as before, 2 drops container_name and
-                    # the host port, and replicas without the nginx drop-in do not deploy. ~1s.
-                    VENV_MOLECULE="$VENV_MOL" bash scripts/test-namematching-replicas.sh
-                    # A placement's optional extra_vars reach ansible with their JSON types
-                    # (an Integer replica count, a Boolean drop-in flag), and every other
-                    # topology contributes none. Runs the real Jenkinsfile helper. ~5s.
-                    bash scripts/test-topology-extra-vars.sh
-                    # A data hub shaped like la-toolkit writes one (the portal's placement
-                    # cloned in, four front-ends on one path-split vhost) applies on every
-                    # variant: the fixture hubs are minimal, so the topology matrix cannot
-                    # see this and a build only found out 35 minutes in. ~5s.
-                    bash scripts/test-topology-hub-collapse.sh
-                    # docker_config_files from a real .ini: per-host placement, mode, idempotency,
-                    # i18n overlay and nginx conf.d dests. ~15s.
-                    VENV_MOLECULE="$VENV_MOL" bash scripts/test-config-files.sh
-                    # The i18n overlay: fragments unchanged without one, each service mounts and
-                    # hashes only its <app> dirs, the role and the bundle applier agree. ~20s.
-                    VENV_MOLECULE="$VENV_MOL" bash scripts/test-i18n-overlay.sh
-                    # postfix.yml quotes its environment: a [host]:port relay or a password with ': '
-                    # or '#' broke every compose command of the host (gbif.es -3). ~2s.
-                    VENV_MOLECULE="$VENV_MOL" bash scripts/test-postfix-env-quoting.sh
-                    # The post-up relay check against a real boky/postfix that dropped its relay
-                    # (gbif.es -3): one restart fixes it, a wrong relay fails. Skips without Docker. ~1 min.
-                    VENV_MOLECULE="$VENV_MOL" bash scripts/test-postfix-relay-check.sh
-                    # The default boky/postfix tag: Debian with nc for the healthcheck, libbrotli1 fixed
-                    # (CVE-2026-111497), healthy after a restart and a recreate. Skips without Docker. ~1 min.
-                    bash scripts/test-postfix-image.sh
-                    # The deploy marker goes away on a failed deploy too, or autoheal/GC/trivy stand
-                    # down for 6 h on the host that failed. ~5s.
-                    VENV_MOLECULE="$VENV_MOL" bash scripts/test-deploy-marker-cleanup.sh
-                    # Gatus page checks ask like a browser (Accept-Language), or a Grails app that 500s
-                    # only for browsers stays green (TASK-94, #495). Ansible render, ~5s.
-                    VENV_MOLECULE="$VENV_MOL" bash scripts/test-gatus-extra-checks.sh
-                    # Legacy sds: its name index mounted, a healthcheck that sees the uninitialised
-                    # finder, the index task under Ansible with a local tarball (TASK-95). ~15s.
-                    VENV_MOLECULE="$VENV_MOL" bash scripts/test-sds-webapp-nameindex.sh
-                    # One corrupt name index download must be retried, not drop the host from the
-                    # play (#505). The real get_url task against a local server, ~5s.
-                    VENV_MOLECULE="$VENV_MOL" bash scripts/test-nameindex-download-retry.sh
-                    # The post-ingest hub restart must cover data hubs too, not only the portal.
-                    bash scripts/test-refresh-biocache-fields.sh
-                    # The e2e ingest must put its dataset in every data hub, or the hubs show no records.
-                    bash scripts/test-e2e-hub-seed.sh
-                    # The species group files must be passed under the names ala-install reads today.
-                    bash scripts/test-species-groups-files.sh
-                    # The restart-on-config-change must find a container whose name is not la_<service>.
-                    bash scripts/test-config-restart-container-name.sh
-                    bash scripts/test-geoserver-fallback-layers.sh
-                    bash scripts/test-geoserver-url-check.sh
-                    # geonetwork < 3.12.12 ships log4j 2.7 + JndiLookup (Log4Shell): default and pin guard.
-                    ANSIBLE_PLAYBOOK="$VENV_MOL/bin/ansible-playbook" bash scripts/test-geonetwork-image-tag.sh
-                    # GeoNetwork stays off the public vhost unless geonetwork_public is true.
-                    ANSIBLE_PLAYBOOK="$VENV_MOL/bin/ansible-playbook" bash scripts/test-geonetwork-public.sh
-
-                    # Solr 8 < 8.11.1 ships Log4Shell and logs every user query: a vulnerable 8.x pin must
-                    # render as the patched 8.x image. Real template + role defaults, ~15s.
-                    ANSIBLE_PLAYBOOK="$VENV_MOL/bin/ansible-playbook" bash scripts/test-solr-image-tag.sh
-
-                    # Published ports name their bind address (a bare port binds 0.0.0.0 past ufw) and no
-                    # Dropwizard admin port is published. Static, ~1s.
-                    bash scripts/test-published-ports-private.sh
-                    # spatial-hub compares lists.version with ints: a quoted one empties the list picker.
-                    bash scripts/test-spatial-hub-lists-version.sh
-                    # The pre-deploy ALA-host guard classifies what it must: planted ALA service
-                    # and test hosts are findings, declared fallbacks and docs links are not. ~1s.
-                    PYTHON="$VENV_MOL/bin/python3" bash scripts/test-config-baseline-ala-hosts.sh
-
-                    # `JAVA_OPTS: ${<SERVICE>_JAVA_OPTS}` REPLACES the image's own ENV
-                    # rather than adding to it, so a -D missing from .env is simply not
-                    # passed. Since la-docker-images#3 that includes spring.config, and a
-                    # service would start with none of its /data/<artifact>/config
-                    # overrides. Renders the template, ~1s.
-                    bash scripts/test-java-opts-env.sh
-
-                    # Java4Shell (CVE-2026-114938): every JVM 17+ service carries
-                    # JAVA_TOOL_OPTIONS=-XX:-UseBASE64Intrinsics, and no JDK 8 one does (it aborts).
-                    # Renders the templates, ~1s.
-                    VENV_MOLECULE="$VENV_MOL" bash scripts/test-java4shell-flag.sh
-                    bash scripts/test-nginx-h2-cve.sh
-                    # certs-init leaves the l-a.site private key 0600 (also over an old 0644 one),
-                    # and cert-validator and a real nginx still read it and serve TLS. ~15s.
-                    ANSIBLE_PLAYBOOK="$VENV_MOL/bin/ansible-playbook" bash scripts/test-certs-init-privkey.sh
-                    # bie_index_argument_blocking, rendered through nginx_vhost into a real
-                    # nginx and probed: small pages pass, anything else is a 403. ~5s.
-                    bash scripts/test-bie-index-arg-bounds.sh
-                    # geoserver_nginx_cve_block, the maps and the /geoserver block_if rendered into
-                    # a real nginx: portal WMS/WFS passes, the CVE-2026-129243 chain is a 403. ~5s.
-                    bash scripts/test-geoserver-cve-block.sh
-
-                    # The per-host -Xmx budget: the template's arithmetic, and the tasks that
-                    # render and parse it run through ansible-playbook -- on this venv's
-                    # ansible-core, the deploy's, which is how #432 should have been caught
-                    # (the lookup returns a dict on 2.17, a string on 2.20). ~10s.
-                    VENV_MOLECULE="$VENV_MOL" bash scripts/test-heap-budget.sh
-
-                    # A hub's branding volume nests in nginx's read-only ../srv bind on a
-                    # host without the portal's branding: its mountpoint must exist first,
-                    # or la_nginx does not start (gbif-es node 1, 2026-10-29). ~5s.
-                    VENV_MOLECULE="$VENV_MOL" bash scripts/test-nginx-srv-mountpoints.sh
-
-                    # No portal service renders after the hub loop, where it would read
-                    # the names only a hub defines (the portal's regions with a hub's dh
-                    # filter, gbif-es node 1, 2026-10-29). ~1s.
-                    VENV_MOLECULE="$VENV_MOL" bash scripts/test-hub-scope-order.sh
-
-                    # A hub's bie-hub serverURL is its bie_base_url, without the context
-                    # path a second time: /especies/especies/callback broke its login
-                    # (gbif-es colecciones-marinas, 2026-10-29). ~1s.
-                    VENV_MOLECULE="$VENV_MOL" bash scripts/test-bie-hub-server-url.sh
-
-                    # A deploy limited to staging must not write checks into production's
-                    # gatus: delegate_to ignores --limit (gbif-es, 2026-11-02). ~1s.
-                    VENV_MOLECULE="$VENV_MOL" bash scripts/test-gatus-stage.sh
-
-                    # skip_services in every form a caller sends it: the toolkit's extra var
-                    # string "sds-static-home" dropped 'sds' too (substring match, the set_fact
-                    # normalize never beat the extra var). ansible-playbook on localhost, ~10s.
-                    VENV_MOLECULE="$VENV_MOL" bash scripts/test-skip-services.sh
-
-                    # Ingest-only data artifacts (shapefiles: 29 min from S3 in #426/#427, all hosts
-                    # idle; SDS layers: 30 min from ALA) are fetched from upstream in the background
-                    # into a host cache outside /data, and unpacked before `up`. Local HTTP server, ~40s.
-                    VENV_MOLECULE="$VENV_MOL" bash scripts/test-artifact-fetch.sh
-
-                    # The nightly image GC skips while a deploy is in progress: it fired during
-                    # `compose up` in #428 and deleted a just-pulled image. Shimmed docker, ~5s.
-                    VENV_MOLECULE="$VENV_MOL" bash scripts/test-containerd-gc-deploy-guard.sh
-
-                    # The weekly Trivy scan reports privately and mails once per new KEV (and
-                    # retries a mail it could not send). Shimmed docker/curl, ~10s.
-                    VENV_MOLECULE="$VENV_MOL" bash scripts/test-trivy-scan.sh
-
-                    # auditd on keep_logs/halt (CIS images) fills / and powers the host off:
-                    # the role warns, and edits auditd.conf only when opted in. Temp conf, ~15s.
-                    VENV_MOLECULE="$VENV_MOL" bash scripts/test-auditd-guard.sh
-
-                    # No running container may trust a root distrusted after a CA compromise
-                    # (eMudhra). Shimmed docker, ~2s.
-                    bash scripts/test-ca-distrust.sh
-
-                    # Every vocabulary the la-pipelines interpret stage reads is provided:
-                    # one missing file empties the index (#488). Static, ~1s.
-                    VENV_MOLECULE="$VENV_MOL" bash scripts/test-pipelines-vocabularies.sh
-
-                    # Pinned image tags are pulled only when missing, mutable ones every time
-                    # (4.4 min of manifest checks per run in #430/#431). Shimmed docker, ~10s.
-                    VENV_MOLECULE="$VENV_MOL" bash scripts/test-compose-pull-policy.sh
-
-                    # la_db-backup deletes old dumps on the image it really runs: 5.0.2 ignores
-                    # DEFAULT_CLEANUP_TIME, and dumps grew unnoticed. Real image, ~1 min.
-                    VENV_MOLECULE="$VENV_MOL" bash scripts/test-db-backup-retention.sh
-
-                    # la_db-backup copies every mongo database, not just `admin`: CAS lives in
-                    # four of them and its audit trail had no copy. The dump is a mongosh script,
-                    # so it also has to split per database to be restorable. Real image + real
-                    # mongo, round trip included, ~2 min.
-                    VENV_MOLECULE="$VENV_MOL" bash scripts/test-db-backup-mongo-all.sh
-
-                    # The files behind the minted DOIs live on the host, not in the container's
-                    # writable layer: only `config` and `logs` were bound, so a recreate dropped
-                    # them and no backup ever saw them. Static, ~1s.
-                    VENV_MOLECULE="$VENV_MOL" bash scripts/test-doi-file-store.sh
-
-                    # The cached ingest dataset belongs to one URL: a changed dataset must not
-                    # reuse the archive of the old one (TASK-122). Offline, ~1s.
-                    bash scripts/test-fetch-medium-dwca.sh
-
-                    # The healthcheck binary probe caches passes by image ID (2.4-3.9 min of
-                    # container starts per run in #430/#431). Shimmed docker, ~2s.
-                    bash scripts/test-healthcheck-probe-cache.sh
-
-                    # The Gatus health gate (Layer 1) was hollow for the whole of #385-#389:
-                    # it resolved its target from a manifest that only exists on the deployed
-                    # host, died at argument resolution on the agent, and catchError swallowed
-                    # it. Two independent hollows, so two halves here: shimmed ssh/curl prove
-                    # the gate reaches Gatus and always prints a verdict marker, and the
-                    # committed inventories prove the manifest carries a gatus URL to resolve
-                    # (it carried none on any host, gatus's own included). ~10s, no cluster.
-                    VENV_MOLECULE="$VENV_MOL" bash scripts/test-verify-deployment.sh
+                    # Every scripts/test-*.sh, found by glob (TASK-137): a new test runs by being there.
+                    # Untagged tests run in parallel; the ones tagged `# run-tests: docker` or `serial`
+                    # one at a time afterwards. Summary table, then the tail of each failure's log;
+                    # full logs are archived. The ala-install tests (pipelines config, nginx_vhost loop,
+                    # bie-hub paths, SDS fallbacks) used to wait for 'Prepare environment' because this
+                    # stage tested a stale submodule (#399); it syncs it above since #507.
+                    bash scripts/run-tests.sh --venv "$VENV_MOL" -j 4 --logs "$WORKSPACE/run-tests-logs"
                 '''
                 // NOTE: the per-host-artifact guard (Lucene nameindex must not be run_once)
                 // runs in 'Prepare environment', AFTER the ala-install submodule is synced —
                 // running it here validated the PREVIOUS build's stale ala-install checkout
                 // and false-failed when the pin had already moved to a fixed commit (#317).
+            }
+            post {
+                always {
+                    archiveArtifacts artifacts: 'run-tests-logs/*.log', allowEmptyArchive: true
+                }
             }
         }
 
@@ -1210,24 +981,6 @@ EOF
         // Level-1 topology validation: every topologies/*.placement.json variant is
         // checked against its COMMITTED fixture inventory (resolved-hostvars only:
         // scope leaks, orphan services, duplicated vhosts, placement invariants).
-        // No real hosts, no docker, no node — seconds per variant, runs on every build.
-        stage('Topology matrix') {
-            when { expression { !params.ONLY_CLEAN } }
-            steps {
-                sh '''
-                    set -eu
-                    VENV_MOLECULE="${WORKSPACE}/.venv-molecule" bash scripts/test-topologies.sh
-
-                    # A data hub joins the portal's canonical service groups through
-                    # [<group>:children], so it can silently enable the portal's copy of
-                    # a service on the hub's host -- an extra container, an extra vhost,
-                    # a re-pointed variable, none of it visible in a deploy log. Require
-                    # the portal's facts to be identical with and without its hubs.
-                    VENV_MOLECULE="${WORKSPACE}/.venv-molecule" bash scripts/test-hub-baseline.sh
-                '''
-            }
-        }
-
         stage('Prepare environment') {
             when { expression { !params.ONLY_CLEAN } }
             steps {
@@ -1248,34 +1001,6 @@ EOF
                     # single-host topology fixtures structurally cannot reach.
                     echo "Checking per-host artifacts (ala-install synced)..."
                     bash scripts/check-per-host-artifacts.sh
-                    # Same reason for being HERE and not in Unit tests: it renders a template
-                    # that lives in the ala-install submodule, so it must run after the sync.
-                    # Renders la-pipelines-local.yaml the way ANSIBLE renders it (trim_blocks
-                    # is on) and asserts valid YAML. A {%- %} whitespace change once looked
-                    # fine under a stock Jinja2 environment and produced glued lines under
-                    # Ansible's -- `sampling:  inputPath: ...` on one line -- which made
-                    # la-pipelines reject its config and every stage fail at startup (#365).
-                    echo "Checking the rendered la-pipelines config (ala-install synced)..."
-                    bash scripts/test-pipelines-config-render.sh
-                    # Same again: it evaluates the loop of the ala-install nginx_vhost role, which
-                    # dies with "'dict object' has no attribute 'files'" on a vhost whose paths
-                    # are all skipped (the stub paths of a hostname shared across hosts), before
-                    # the task's `when` is looked at (#398, all 3 hosts). In Unit tests it ran
-                    # against the previous build's role and false-failed #399. ~2s.
-                    echo "Checking the nginx_vhost stale-fragment loop (ala-install synced)..."
-                    bash scripts/test-nginx-vhost-stale-fragments.sh
-                    # Evaluates the ala-install bie-hub role's languageCodesUrl/blacklist
-                    # expressions directly: without an override they must keep the previous
-                    # host-path behaviour (portal/VM unaffected), and a hub's override must
-                    # land on the container mount, not its own host dir (#402, all 3 hosts).
-                    echo "Checking bie-hub's container-path overrides (ala-install synced)..."
-                    bash scripts/test-bie-hub-container-paths.sh
-                    # The ala-install SDS role fetches the XML configs (sds_url) and the layers
-                    # archive (sds_layers_url) with separate fallbacks: sharing one rescue, the
-                    # CI SDS's 500 on sensitive-species-data.xml also swapped the layers for
-                    # ALA's archive, 30 min of the #427 redeploy. Local HTTP server, ~15s.
-                    echo "Checking the SDS download fallbacks (ala-install synced)..."
-                    VENV_MOLECULE="${WORKSPACE}/.venv-molecule" bash scripts/test-sds-layers-fallback.sh
                     # Disable sparse checkout in case it was left active from a prior build
                     git -C ala-install config core.sparseCheckout false 2>/dev/null || true
                     git -C ala-install read-tree -mu HEAD 2>/dev/null || true

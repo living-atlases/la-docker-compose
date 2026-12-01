@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# run-tests: docker network
 # validate-postfix-relay.yml against a real boky/postfix, the way gbif.es -3 lost its relay:
 #   1. main.cf (a volume) has an active myhostname from an earlier start, and this start gets
 #      HOSTNAME="" -> boky logs the relay but main.cf has no relayhost: the check restarts the

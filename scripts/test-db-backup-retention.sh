@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# run-tests: docker network
 # infrastructure/db-backup.yml.j2: la_db-backup deletes old dumps, on the image it really runs.
 # nfrastack/db-backup 5.0.2 never reads DEFAULT_CLEANUP_TIME, so a portal's dumps piled up for
 # as long as the container lived, while the template said six days. Only the image can tell,

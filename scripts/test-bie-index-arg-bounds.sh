@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# run-tests: docker network
 # bie_index_argument_blocking (defaults/main.yml) bounds the page-size arguments of the species
 # web service at nginx. This renders the default list through nginx_vhost's own location
 # fragment, loads it into a real nginx (`nginx -t` must accept the regexes), and probes it:
