@@ -3,8 +3,9 @@
 # ran `up -d --build` on the pipelines host on every deploy (10 min in #551) and was
 # failed_when: false, so a failure never reached the build result. Runs the real overlay
 # tasks against a shimmed `docker` that records its argv:
-#   1. no image configured: the host build stays as the fallback (`up -d --build`);
-#   2. image configured: `pull`, then `up -d --no-build`; nothing is ever built;
+#   1. airflow_overlay_image_repo emptied: the host build is the fallback (`up -d --build`);
+#   2. by default (the published livingatlases/la-airflow-overlay): `pull`, then
+#      `up -d --no-build`; nothing is ever built;
 #   3. a failing pull or up leaves the play green but writes the reason, one line per
 #      host, to la_compose_deploy_warnings_file (controller side), which the Jenkinsfile
 #      turns into UNSTABLE; the missing-submodule skip goes there too;
@@ -116,16 +117,17 @@ run() {
 WARN="la_compose_deploy_warnings_file=$tmp/warnings"
 IMG="airflow_overlay_image_repo=livingatlases/la-airflow-overlay"
 
-# --- 1. fallback: host build ---------------------------------------------------------
-run -e "$WARN"
+# --- 1. fallback: host build (airflow_overlay_image_repo emptied) ---------------------
+run -e "$WARN" -e airflow_overlay_image_repo=
 grep -q 'up -d --build' "$tmp/calls" || fail "no image: expected 'up -d --build', got: $(cat "$tmp/calls")"
 ! grep -q ' pull ' "$tmp/calls" || fail "no image: nothing to pull, got: $(cat "$tmp/calls")"
 [ ! -s "$tmp/warnings" ] || fail "no image, overlay up: unexpected warning $(cat "$tmp/warnings")"
-pass "without a published image the overlay is still built on the host"
+pass "with airflow_overlay_image_repo emptied the overlay is still built on the host"
 
 # --- 2. image: pull, then up without building ----------------------------------------
 want_img="livingatlases/la-airflow-overlay:$DOCKERFILE_VERSION"
-run -e "$WARN" -e "$IMG"
+# No -e for the repo: the role's default is the published image (la-docker-images).
+run -e "$WARN"
 expected="image inspect $want_img [AIRFLOW_OVERLAY_IMAGE=]
 pull $want_img [AIRFLOW_OVERLAY_IMAGE=]
 compose -f docker-compose.airflow.yml -f docker-compose.airflow.override.yml up -d --no-build [AIRFLOW_OVERLAY_IMAGE=$want_img]"
@@ -134,7 +136,7 @@ $expected
 got
 $(cat "$tmp/calls")"
 [ ! -s "$tmp/warnings" ] || fail "image, overlay up: unexpected warning $(cat "$tmp/warnings")"
-pass "with a published image the deploy pulls it and builds nothing"
+pass "by default the deploy pulls livingatlases/la-airflow-overlay and builds nothing"
 
 SHIM_HAVE_IMAGE=1 run -e "$WARN" -e "$IMG"
 grep -q '^pull ' "$tmp/calls" && fail "pinned tag already present was pulled again: $(cat "$tmp/calls")"
@@ -153,7 +155,7 @@ grep -q '^pipelines-host: Airflow overlay .*pull access denied' "$tmp/warnings" 
   fail "a failed pull left no warning: $(cat "$tmp/warnings" 2>/dev/null)"
 pass "a failed pull is recorded as a deploy warning with its reason, and up is not attempted"
 
-SHIM_FAIL_UP=1 run -e "$WARN"
+SHIM_FAIL_UP=1 run -e "$WARN" -e airflow_overlay_image_repo=
 grep -q '^pipelines-host: Airflow overlay .*dependency failed to start' "$tmp/warnings" 2>/dev/null ||
   fail "a failed up left no warning: $(cat "$tmp/warnings" 2>/dev/null)"
 [ "$(wc -l <"$tmp/warnings")" -eq 1 ] || fail "expected one warning line, got: $(cat "$tmp/warnings")"

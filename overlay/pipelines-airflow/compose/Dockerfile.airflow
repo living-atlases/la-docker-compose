@@ -5,7 +5,7 @@
 # (10 min per deploy in #551): livingatlases/la-airflow-overlay:<version>, built by
 # la-docker-images from its services/la-airflow-overlay/Dockerfile (the same steps, plus
 # that repo's generic distro-update and CA-distrust scripts). This file is the host-build
-# fallback la-compose uses while airflow_overlay_image_repo is empty. The version is
+# fallback la-compose uses when airflow_overlay_image_repo is set to "". The version is
 # airflow_overlay_image_version in roles/la-compose/defaults/main.yml:
 # <AIRFLOW_VERSION>-<revision>. Any change here goes to la-docker-images too, with a new
 # revision; scripts/test-airflow-overlay-image.sh goes red otherwise.

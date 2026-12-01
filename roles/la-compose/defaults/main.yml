@@ -312,11 +312,11 @@ airflow_port: 8080
 # The overlay's Airflow image: livingatlases/la-airflow-overlay, built and published by
 # la-docker-images (services/la-airflow-overlay/Dockerfile; the host-build fallback is
 # overlay/pipelines-airflow/compose/Dockerfile.airflow).
-# With a repo the deploy pulls <repo>:<version> and builds nothing on the host; empty,
-# it falls back to `up --build` on the host (~10 min per deploy). The version is
+# The deploy pulls <repo>:<version> and builds nothing on the host. Set the repo to ""
+# to fall back to `up --build` on the host (~10 min per deploy). The version is
 # <AIRFLOW_VERSION>-<Dockerfile revision>; scripts/test-airflow-overlay-image.sh pins it
 # to the Dockerfile's content, so an edit there without a bump goes red.
-airflow_overlay_image_repo: ""
+airflow_overlay_image_repo: livingatlases/la-airflow-overlay
 airflow_overlay_image_version: "2.10.3-1"
 airflow_overlay_image: >-
   {{ (airflow_overlay_image_repo ~ ':' ~ airflow_overlay_image_version)
