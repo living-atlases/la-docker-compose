@@ -37,7 +37,7 @@ A new `scripts/test-*.sh` runs in CI by being there: `scripts/run-tests.sh` find
 | Any Ansible YAML | `ansible-lint` (FQCN names are enforced) |
 | `Jenkinsfile` | `bash scripts/check-jenkinsfile.sh` |
 | A `scripts/foo.sh` with a `scripts/test-foo.sh` next to it | that test |
-| Anything, before a PR | `bash scripts/run-tests.sh --venv .venv-molecule` (every `scripts/test-*.sh`, ~5 min; `--no-docker` to skip the ones that need a daemon) |
+| Anything, before a PR | `bash scripts/ci-fast-lane.sh --no-submodule` (what the fast CI lane runs: Jinja parse, molecule `unit` and `multihub`, every `scripts/test-*.sh`; ~10 min), or just `bash scripts/run-tests.sh --venv .venv-molecule` (every `scripts/test-*.sh`, ~5 min; `--no-docker` to skip the ones that need a daemon) |
 | Rendered config (templates, vars) | `scripts/validate-config-gen.sh` (slow: it renders the whole stack) |
 
 [`.andon/checks.json`](.andon/checks.json) maps file patterns to the check that covers them. It is a good index when you are unsure.
@@ -46,6 +46,7 @@ A new `scripts/test-*.sh` runs in CI by being there: `scripts/run-tests.sh` find
 
 - One topic per PR, with a description that says what was broken, why, and how you proved the fix.
 - Commit messages explain the *why*. The diff already shows the *what*.
+- Every push runs the fast lane ([`Jenkinsfile.fast`](Jenkinsfile.fast), no hosts, ~10 min). A new check belongs in `scripts/ci-fast-lane.sh` when it needs no deployed host; `scripts/test-ci-fast-lane.sh` fails if the full `Jenkinsfile` runs a molecule scenario the fast lane does not.
 - CI deploys the full stack to a test cluster. Maintainers trigger it, so a PR from a fork will not run it by itself.
 
 ## License

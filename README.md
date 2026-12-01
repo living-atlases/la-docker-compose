@@ -956,8 +956,16 @@ In CI this is the `RUN_BIE_IMPORT` Jenkins parameter.
 
 ## CI (Jenkins)
 
-The [`Jenkinsfile`](Jenkinsfile) is the source of truth for testing and
-deployment in real testing VMs. Its key stages are:
+Two pipelines:
+
+- [`Jenkinsfile.fast`](Jenkinsfile.fast), the fast lane: no hosts, every push,
+  ~10 min. It runs [`scripts/ci-fast-lane.sh`](scripts/ci-fast-lane.sh) (Jinja
+  parse, molecule `unit` and `multihub`, every `scripts/test-*.sh`), which you
+  can run locally as is.
+- The [`Jenkinsfile`](Jenkinsfile), the source of truth for testing and
+  deployment in real testing VMs (wipes and redeploys three hosts, ~3.5 h).
+
+The full job's key stages are:
 
 1. **Unit tests** — `molecule test -s unit` and `multihub`, then every
    `scripts/test-*.sh` through `scripts/run-tests.sh`.

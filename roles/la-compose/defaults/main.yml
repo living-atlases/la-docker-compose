@@ -309,6 +309,22 @@ bie_offline_seed_collection: bie-b
 use_airflow: false
 airflow_docker_host: la_airflow
 airflow_port: 8080
+# The overlay's Airflow image (overlay/pipelines-airflow/compose/Dockerfile.airflow).
+# With a repo the deploy pulls <repo>:<version> and builds nothing on the host; empty,
+# it falls back to `up --build` on the host (~10 min per deploy). The version is
+# <AIRFLOW_VERSION>-<Dockerfile revision>; scripts/test-airflow-overlay-image.sh pins it
+# to the Dockerfile's content, so an edit there without a bump goes red.
+airflow_overlay_image_repo: ""
+airflow_overlay_image_version: "2.10.3-1"
+airflow_overlay_image: >-
+  {{ (airflow_overlay_image_repo ~ ':' ~ airflow_overlay_image_version)
+     if airflow_overlay_image_repo | default('') | length > 0 else '' }}
+
+# Controller-side file where parts of the deploy that must not fail it (today: the
+# Airflow overlay) record why they did not come up, one `<host>: <reason>` line each.
+# The Jenkinsfile sets LA_COMPOSE_DEPLOY_WARNINGS and turns a non-empty file into
+# UNSTABLE with those lines as the reason. Empty (the default outside CI): log only.
+la_compose_deploy_warnings_file: "{{ lookup('ansible.builtin.env', 'LA_COMPOSE_DEPLOY_WARNINGS', default='') }}"
 
 # ============================================
 # Service-Specific Configuration

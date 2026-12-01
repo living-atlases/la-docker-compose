@@ -19,6 +19,10 @@
 name: pipelines-airflow-overlay
 
 x-airflow-common: &airflow-common
+  # One image for the three Airflow services. la-compose sets AIRFLOW_OVERLAY_IMAGE to
+  # the published, versioned tag and pulls it (no build on the host); unset, the build:
+  # below makes it locally under this name (standalone use, or no published image yet).
+  image: ${AIRFLOW_OVERLAY_IMAGE:-la-airflow-overlay:local}
   build:
     context: .
     dockerfile: Dockerfile.airflow

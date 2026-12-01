@@ -64,6 +64,18 @@ def cleanPullVars() {
     return params.CLEAN_MACHINE ? [la_compose_pull_policy: 'always'] : [:]
 }
 
+// Parts of the deploy that must not fail it (today the Airflow overlay) write why they did
+// not come up to LA_COMPOSE_DEPLOY_WARNINGS (la-compose: la_compose_deploy_warnings_file),
+// one `<host>: <reason>` line each, on this agent. Before, the overlay was failed_when: false
+// and a failure never reached the build result. UNSTABLE with those lines, never FAILURE.
+// Each deploy sh exports the variable and empties the file before ansible-playbook.
+def reportDeployWarnings(String file) {
+    if (!fileExists(file)) { return }
+    def lines = readFile(file).readLines().findAll { it.trim() }
+    if (!lines) { return }
+    unstable("Deploy warnings (the deploy went on without these):\n" + lines.join('\n'))
+}
+
 // ----- Render spike (opt-in via RENDER_SPIKE) -----
 // Can Ansible render a portal without deploying it? Renders every docker_compose host into a
 // throwaway container on the agent (scripts/bundle/render.sh + playbooks/bundle-render.yml),
@@ -469,9 +481,12 @@ EOF
         # scripts/profile-build-log.py reads the same log offline.
         export ANSIBLE_CALLBACKS_ENABLED=ansible.posix.profile_tasks,ansible.posix.timer
         export PROFILE_TASKS_TASK_OUTPUT_LIMIT=40
+        export LA_COMPOSE_DEPLOY_WARNINGS="${WORKSPACE}/deploy-warnings.txt"
+        rm -f "\$LA_COMPOSE_DEPLOY_WARNINGS"
         echo "[redeploy-test] Re-running site.yml over the live stack (no clean)..."
         ansible-playbook playbooks/site.yml ${inventoryArg} --limit docker_compose --extra-vars "auto_deploy=true"${skipArg} -v
     """
+    reportDeployWarnings('deploy-warnings.txt')
 
     // --- Phase C: assert canaries intact, zero probe failures, stable containers ---
     for (h in hosts) {
@@ -1492,9 +1507,12 @@ EOF
                         echo "Ansible version:"
                         ansible-playbook --version
                         
+                        export LA_COMPOSE_DEPLOY_WARNINGS="${WORKSPACE}/deploy-warnings.txt"
+                        rm -f "\$LA_COMPOSE_DEPLOY_WARNINGS"
                         echo "Running playbook against docker_compose group (all hosts)..."
                         ansible-playbook ${playbook} ${inventoryArg} --limit docker_compose --extra-vars "auto_deploy=${params.AUTO_DEPLOY}"${skipArg} -v
                     """
+                    reportDeployWarnings('deploy-warnings.txt')
                 }
             }
         }
