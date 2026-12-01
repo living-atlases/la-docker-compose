@@ -20,7 +20,7 @@ pipeline {
         disableConcurrentBuilds()
         timestamps()
         ansiColor('xterm')
-        // Measured ~6-8 min warm; a run past this is hung, not slow.
+        // Measured 9 min 17 s locally from a cold venv; a run past this is hung, not slow.
         timeout(time: 20, unit: 'MINUTES')
         buildDiscarder(logRotator(numToKeepStr: '100'))
     }
