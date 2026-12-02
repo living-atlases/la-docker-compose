@@ -440,26 +440,8 @@ EOF
     }
 
     // --- Phase B: re-run the playbooks, same invocation as 'Run Playbooks', NO cleaning ---
-    def inventoryArg = "-i ${INVENTORY_DIR}/lademo-inventory.ini"
-    if (fileExists("${INVENTORY_DIR}/lademo-local-extras.ini")) {
-        inventoryArg += " -i ${INVENTORY_DIR}/lademo-local-extras.ini"
-    }
-    if (fileExists("${INVENTORY_DIR}/lademo-local-passwords.ini")) {
-        inventoryArg += " -i ${INVENTORY_DIR}/lademo-local-passwords.ini"
-    }
-    // Data hubs: the portal inventory declares their groups empty and only
-    // <pkg>-inventories/<pkg>-inventory.ini fills them, so without these la-compose
-    // resolves no alias and drops the hub (build #397: green, hubs: []).
-    def hubInventoryArg = sh(returnStdout: true,
-        script: "bash '${WORKSPACE}/scripts/hub-inventory-args.sh' '${INVENTORY_PARENT_DIR}' '${INVENTORY_DIR}'").trim()
-    if (hubInventoryArg) {
-        inventoryArg += " " + hubInventoryArg
-        echo "Data hub inventories: ${hubInventoryArg}"
-    }
-    // Same skip list (params + active topology): a different set would
-    // legitimately add/remove services and invalidate the
-    // container-stability assertion below.
-    def skipArg = ''
+    // Same skip list (params + active topology): a different set would legitimately
+    // add/remove services and invalidate the container-stability assertion below.
     def skipList = []
     if (params.SKIP_SERVICES?.trim()) { skipList += params.SKIP_SERVICES.tokenize(',') }
     if (env.TOPOLOGY_SKIP_SERVICES?.trim()) { skipList += env.TOPOLOGY_SKIP_SERVICES.tokenize(',') }
@@ -467,25 +449,9 @@ EOF
     def extraMap = (skipList ? [skip_services: skipList] : [:]) + spatialOverrideVars() + topologyExtraVars()
     if (spatialOverrideVars()) { echo "Spatial overrides: ${spatialOverrideVars()}" }
     if (topologyExtraVars()) { echo "Topology overrides: ${topologyExtraVars()}" }
-    if (extraMap) {
-        skipArg = " --extra-vars '" + groovy.json.JsonOutput.toJson(extraMap) + "'"
+    withEnv(["LA_CI_EXTRA_VARS=${extraMap ? groovy.json.JsonOutput.toJson(extraMap) : ''}"]) {
+        sh 'bash scripts/ci/run-playbook.sh --playbook playbooks/site.yml --auto-deploy true --hot'
     }
-    sh """
-        set -eu
-        export PATH="${VENV_DIR}/bin:\$PATH"
-        export ANSIBLE_ROLES_PATH="${WORKSPACE}/ala-install/ansible/roles:${WORKSPACE}/roles"
-        export ANSIBLE_FORCE_COLOR=true
-        export ANSIBLE_STDOUT_CALLBACK=yaml
-        export ANSIBLE_HOST_KEY_CHECKING=False
-        # Per-task timings in the log and a top-40 at the end;
-        # scripts/profile-build-log.py reads the same log offline.
-        export ANSIBLE_CALLBACKS_ENABLED=ansible.posix.profile_tasks,ansible.posix.timer
-        export PROFILE_TASKS_TASK_OUTPUT_LIMIT=40
-        export LA_COMPOSE_DEPLOY_WARNINGS="${WORKSPACE}/deploy-warnings.txt"
-        rm -f "\$LA_COMPOSE_DEPLOY_WARNINGS"
-        echo "[redeploy-test] Re-running site.yml over the live stack (no clean)..."
-        ansible-playbook playbooks/site.yml ${inventoryArg} --limit docker_compose --extra-vars "auto_deploy=true"${skipArg} -v
-    """
     reportDeployWarnings('deploy-warnings.txt')
 
     // --- Phase C: assert canaries intact, zero probe failures, stable containers ---
@@ -995,30 +961,11 @@ pipeline {
                     echo "Auto-deploy: ${params.AUTO_DEPLOY}"
                     echo "Target hosts: ${env.TARGET_HOSTS}"
                     
-                    // Build inventory arguments
-                    def inventoryArg = "-i ${INVENTORY_DIR}/lademo-inventory.ini"
-                    if (fileExists("${INVENTORY_DIR}/lademo-local-extras.ini")) {
-                        inventoryArg += " -i ${INVENTORY_DIR}/lademo-local-extras.ini"
-                        echo "Found lademo-local-extras.ini"
-                    }
-                    if (fileExists("${INVENTORY_DIR}/lademo-local-passwords.ini")) {
-                        inventoryArg += " -i ${INVENTORY_DIR}/lademo-local-passwords.ini"
-                        echo "Found lademo-local-passwords.ini"
-                    }
-                    // Data hubs: the portal inventory declares their groups empty and only
-                    // <pkg>-inventories/<pkg>-inventory.ini fills them, so without these la-compose
-                    // resolves no alias and drops the hub (build #397: green, hubs: []).
-                    def hubInventoryArg = sh(returnStdout: true,
-                        script: "bash '${WORKSPACE}/scripts/hub-inventory-args.sh' '${INVENTORY_PARENT_DIR}' '${INVENTORY_DIR}'").trim()
-                    if (hubInventoryArg) {
-                        inventoryArg += " " + hubInventoryArg
-                        echo "Data hub inventories: ${hubInventoryArg}"
-                    }
-
+                    // Inventories (portal, extras, passwords, data hubs), env and log markers:
+                    // scripts/ci/run-playbook.sh, shared with the hot redeploy.
                     // Temporary flag: skip immature services (e.g. SDS) without touching inventories.
                     // Merged with the active topology's skip_services (reduced variants trim
                     // heavy services they have no room for).
-                    def skipArg = ''
                     def skipList = []
                     if (params.SKIP_SERVICES?.trim()) { skipList += params.SKIP_SERVICES.tokenize(',') }
                     if (env.TOPOLOGY_SKIP_SERVICES?.trim()) { skipList += env.TOPOLOGY_SKIP_SERVICES.tokenize(',') }
@@ -1026,32 +973,10 @@ pipeline {
                     def extraMap = (skipList ? [skip_services: skipList] : [:]) + spatialOverrideVars() + cleanPullVars() + topologyExtraVars()
                     if (spatialOverrideVars()) { echo "Spatial overrides: ${spatialOverrideVars()}" }
                     if (topologyExtraVars()) { echo "Topology overrides: ${topologyExtraVars()}" }
-                    if (extraMap) {
-                        skipArg = " --extra-vars '" + groovy.json.JsonOutput.toJson(extraMap) + "'"
-                    }
                     if (skipList) { echo "Skipping services: ${skipList}" }
-
-                    sh """
-                        set -eu
-
-                        export PATH="${VENV_DIR}/bin:\$PATH"
-                        export ANSIBLE_ROLES_PATH="${WORKSPACE}/ala-install/ansible/roles:${WORKSPACE}/roles"
-                        export ANSIBLE_FORCE_COLOR=true
-                        export ANSIBLE_STDOUT_CALLBACK=yaml
-                        export ANSIBLE_HOST_KEY_CHECKING=False
-                        # Per-task timings in the log and a top-40 at the end;
-                        # scripts/profile-build-log.py reads the same log offline.
-                        export ANSIBLE_CALLBACKS_ENABLED=ansible.posix.profile_tasks,ansible.posix.timer
-                        export PROFILE_TASKS_TASK_OUTPUT_LIMIT=40
-                        
-                        echo "Ansible version:"
-                        ansible-playbook --version
-                        
-                        export LA_COMPOSE_DEPLOY_WARNINGS="${WORKSPACE}/deploy-warnings.txt"
-                        rm -f "\$LA_COMPOSE_DEPLOY_WARNINGS"
-                        echo "Running playbook against docker_compose group (all hosts)..."
-                        ansible-playbook ${playbook} ${inventoryArg} --limit docker_compose --extra-vars "auto_deploy=${params.AUTO_DEPLOY}"${skipArg} -v
-                    """
+                    withEnv(["LA_CI_EXTRA_VARS=${extraMap ? groovy.json.JsonOutput.toJson(extraMap) : ''}"]) {
+                        sh "bash scripts/ci/run-playbook.sh --playbook ${playbook} --auto-deploy ${params.AUTO_DEPLOY}"
+                    }
                     reportDeployWarnings('deploy-warnings.txt')
                 }
             }
