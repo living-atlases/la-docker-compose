@@ -18,7 +18,6 @@
    19 stage:Install generator deps
    16 stage:Update dependencies
    15 stage:Run Playbooks
-   14 stage:Unit tests
    14 stage:Config URL baseline
    13 def:bundleSpike
    12 stage:Validate Deployment

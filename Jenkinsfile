@@ -917,43 +917,11 @@ EOF
         stage('Unit tests') {
             when { expression { !params.ONLY_CLEAN } }
             steps {
-                sh '''
-                    set -eu
-                    # Several tests here read the ala-install roles. Jenkins' checkout does not
-                    # touch the submodule, and a build that fails before 'Prepare environment'
-                    # never syncs it, so without this they test a stale ala-install and every
-                    # later build fails the same way (#507).
-                    git submodule update --init --remote ala-install
-                    VENV_MOL="${WORKSPACE}/.venv-molecule"
-                    if [ ! -d "$VENV_MOL" ]; then
-                        python3 -m venv "$VENV_MOL"
-                    fi
-                    "$VENV_MOL/bin/pip" install --quiet --upgrade pip
-                    # Same ansible/ansible-core as the deploy venv ('Prepare environment'),
-                    # from the same constraints file: #432 passed every test on 2.20 and
-                    # failed the deploy on 2.17. molecule & co. are pinned there too (26.6+
-                    # refuse ansible-core 2.17).
-                    "$VENV_MOL/bin/pip" install --quiet -c ansible-constraints.txt \
-                        molecule ansible-compat ansible ansible-core
-                    "$VENV_MOL/bin/pip" check
-                    export PATH="$VENV_MOL/bin:$PATH"
-                    VENV_MOLECULE="$VENV_MOL" PATH="$VENV_MOL/bin:$PATH" "$VENV_MOL/bin/molecule" test -s unit
-
-                    # Data hub facts. A hub may be SPREAD across compose hosts (records
-                    # on one, species and regions on another), and presence is decided
-                    # per front-end from the resolved aliases -- get that wrong and a
-                    # hub's species are silently never deployed. No inventory, no roles
-                    # path, seconds.
-                    VENV_MOLECULE="$VENV_MOL" PATH="$VENV_MOL/bin:$PATH" "$VENV_MOL/bin/molecule" test -s multihub
-
-                    # Every scripts/test-*.sh, found by glob (TASK-137): a new test runs by being there.
-                    # Untagged tests run in parallel; the ones tagged `# run-tests: docker` or `serial`
-                    # one at a time afterwards. Summary table, then the tail of each failure's log;
-                    # full logs are archived. The ala-install tests (pipelines config, nginx_vhost loop,
-                    # bie-hub paths, SDS fallbacks) used to wait for 'Prepare environment' because this
-                    # stage tested a stale submodule (#399); it syncs it above since #507.
-                    bash scripts/run-tests.sh --venv "$VENV_MOL" -j 4 --logs "$WORKSPACE/run-tests-logs"
-                '''
+                // The fast lane's script with the docker tests put back: the same submodule sync
+                // (#507), the same constraints venv (#432), Jinja parse, molecule unit and
+                // multihub, and every scripts/test-*.sh found by glob (TASK-137). One script, so
+                // the push lane (Jenkinsfile.fast) and this stage cannot drift apart.
+                sh 'bash scripts/ci-fast-lane.sh --docker --venv "$WORKSPACE/.venv-molecule" --logs "$WORKSPACE/run-tests-logs" -j 4'
                 // NOTE: the per-host-artifact guard (Lucene nameindex must not be run_once)
                 // runs in 'Prepare environment', AFTER the ala-install submodule is synced —
                 // running it here validated the PREVIOUS build's stale ala-install checkout

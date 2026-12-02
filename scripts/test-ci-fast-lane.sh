@@ -4,8 +4,10 @@
 #
 # The fast lane (Jenkinsfile.fast -> scripts/ci-fast-lane.sh, TASK-136) must run
 # the same host-free checks as the 'Unit tests' stage of the full Jenkinsfile.
-# If a molecule scenario or a check is added there and not here, the fast lane
-# goes green on what the full job would catch three hours later. Static, ~0s.
+# Since #42 that stage calls the same script with --docker, so this pins that
+# down: the stage makes the one call and nothing else, and the script runs what
+# both need. Otherwise the fast lane goes green on what the full job would catch
+# three hours later. Static, ~0s.
 #
 # Usage: bash scripts/test-ci-fast-lane.sh
 
@@ -32,24 +34,29 @@ grep -qE "git url: 'https://github.com/living-atlases/la-docker-compose(\.git)?'
 grep -nE '\bssh\b|ansible-playbook|INVENTORY|TARGET_HOSTS|ala-install-docker-tests' "$FAST" \
     | grep -v '^\s*[0-9]*:\s*//' | grep -q . && bad "Jenkinsfile.fast reaches for hosts or the deploy tree"
 
-# 3. Every molecule scenario the full 'Unit tests' stage runs, the lane runs too.
+# 3. The full job's 'Unit tests' stage runs the SAME script, with the docker tests put
+#    back (#42): one script for both, so they cannot drift apart. Its shell is that one call.
 stage=$(awk "/stage\\('Unit tests'\\)/,/stage\\('Replica failover bench'\\)/" "$FULL")
 [[ -n "$stage" ]] || bad "could not find the 'Unit tests' stage in Jenkinsfile"
-scenarios=$(grep -oE 'molecule"? test -s [a-z0-9_-]+' <<<"$stage" | awk '{print $NF}' | sort -u)
-[[ -n "$scenarios" ]] || bad "no molecule scenarios found in the 'Unit tests' stage"
-for s in $scenarios; do
-    grep -qE "molecule\"? test -s $s\b" "$LANE" || bad "Jenkinsfile runs molecule scenario '$s', the fast lane does not"
-done
+grep -qE "sh 'bash scripts/ci-fast-lane.sh --docker " <<<"$stage" \
+    || bad "the full 'Unit tests' stage does not call scripts/ci-fast-lane.sh --docker"
+grep -qE 'molecule"? test -s|scripts/run-tests.sh' <<<"$stage" \
+    && bad "the full 'Unit tests' stage runs molecule or run-tests.sh itself again: put it in ci-fast-lane.sh"
 
-# 4. Same runner, same venv recipe, same submodule sync.
+# 4. What the lane runs: both molecule scenarios, the test runner, the constraints venv,
+#    the submodule sync (#507).
+scenarios=$(grep -oE 'molecule"? test -s [a-z0-9_-]+' "$LANE" | awk '{print $NF}' | sort -u | tr '\n' ' ')
+for s in unit multihub; do
+    [[ " $scenarios" == *" $s "* ]] || bad "the fast lane does not run molecule scenario '$s'"
+done
 for pat in 'scripts/run-tests.sh' 'ansible-constraints.txt' 'submodule update --init --remote ala-install' 'pip" check'; do
-    grep -qF -- "$pat" <<<"$stage" || continue   # only what the full stage does
-    grep -qF -- "$pat" "$LANE" || bad "Jenkinsfile 'Unit tests' has '$pat', the fast lane does not"
+    grep -qF -- "$pat" "$LANE" || bad "the fast lane does not have '$pat'"
 done
 
-# 4b. The lane leaves the docker tests out; the full job is the one that runs them.
-grep -q -- '--no-docker' <<<"$stage" && bad "the full 'Unit tests' stage skips docker tests, and so does the fast lane: nobody runs them"
+# 4b. The lane leaves the docker tests out unless asked (the push lane), and --docker puts
+#     them back (the full job): somebody runs them.
 grep -q -- '--no-docker' "$LANE" || bad "the fast lane runs docker tests by default (25 min on the controller, build #2)"
+grep -q -- '--docker) docker_tests=1' "$LANE" || bad "the fast lane has no --docker switch for the full job"
 
 # 5. The Jinja parse runs in the lane (no other CI step runs it).
 grep -q 'scripts/check-jinja-syntax.py' "$LANE" || bad "the fast lane does not run check-jinja-syntax.py"
@@ -59,4 +66,4 @@ bash -n "$LANE" || bad "ci-fast-lane.sh has a syntax error"
 bash "$LANE" --help | grep -q 'Usage:' || bad "ci-fast-lane.sh --help prints no usage"
 
 if (( fail )); then exit 1; fi
-echo "[PASS] fast lane covers the 'Unit tests' stage: molecule $(echo $scenarios | tr ' ' ','), run-tests.sh, constraints, submodule, jinja"
+echo "[PASS] the full 'Unit tests' stage is the fast lane plus --docker: molecule $(echo $scenarios | tr ' ' ','), run-tests.sh, constraints, submodule, jinja"

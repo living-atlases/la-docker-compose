@@ -6,7 +6,7 @@
 # (TASK-136). No inventory, no generator, no deployed host: the repo, its
 # ala-install submodule are enough. ~6 min on the Jenkins controller.
 #
-# The full job (Jenkinsfile) runs the same checks in its 'Unit tests' stage,
+# The full job (Jenkinsfile) runs this same script, with --docker, in its 'Unit tests' stage,
 # but only after wiping the three CI hosts and before a ~3.5 h deploy, so a
 # broken template used to cost an afternoon to learn about. This lane answers
 # in minutes; the full job still proves the deploy.
