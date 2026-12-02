@@ -40,7 +40,8 @@ Feature), not a label.
   `when-possible`. A maintainer sets it. An agent may propose a change in a comment, but never
   sets or raises it.
 - **Area, one or more:** `ci`, `deploy`, `nginx`, `branding`, `hubs`, `monitoring`, `e2e`,
-  `migration`, `performance`, `next-gen`. A new area is added to this list in the same change.
+  `migration`, `performance`, `auth`, `images`, `docs`, `next-gen`. A new area is added to this
+  list in the same change.
 - **Security:** `security`, plus `severity: critical`, `high` or `medium`. Report what is
   affected and how to mitigate it; no exploitation steps, and nothing about the state of a
   particular installation.
