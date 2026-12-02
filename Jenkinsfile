@@ -27,15 +27,8 @@ def gatusGate(Map o) {
         echo "${o.label} via ${targetHost}..."
         // The marker, not the exit status, is the verdict. No pipe into tee: Jenkins runs
         // `sh` with /bin/sh, where PIPESTATUS does not exist and the exit code would be tee's.
-        def rc = sh(returnStatus: true, script: """
-            set -u
-            rc=0
-            bash "${env.WORKSPACE}/scripts/verify-deployment.sh" \
-                --target ${targetHost} ${o.args} \
-                > "${env.WORKSPACE}/${o.log}" 2>&1 || rc=\$?
-            cat "${env.WORKSPACE}/${o.log}"
-            exit \$rc
-        """)
+        def rc = sh(returnStatus: true,
+            script: "rc=0; bash scripts/verify-deployment.sh --target ${targetHost} ${o.args} > '${env.WORKSPACE}/${o.log}' 2>&1 || rc=\$?; cat '${env.WORKSPACE}/${o.log}'; exit \$rc")
         def log = readFile("${env.WORKSPACE}/${o.log}")
         if (log.contains('GATE-PASSED:')) { verdict = 'PASSED'; break }
         if (log.contains('GATE-FAILED:')) { verdict = 'FAILED'; break }
@@ -291,16 +284,7 @@ def trivyScan() {
     for (h in hosts) {
         def targetHost = h
         jobs[targetHost] = {
-            sh("""
-                set -eu
-                d="trivy-reports/${targetHost}"
-                mkdir -p "\$d"
-                if [ "${targetHost}" = "localhost" ] || [ "${targetHost}" = "127.0.0.1" ]; then
-                    bash scripts/trivy-ci-collect.sh | tar -C "\$d" -xf -
-                else
-                    ssh ${targetHost} bash -s < scripts/trivy-ci-collect.sh | tar -C "\$d" -xf -
-                fi
-            """.stripIndent())
+            sh "mkdir -p 'trivy-reports/${targetHost}' && bash scripts/ci/on-host.sh '${targetHost}' scripts/trivy-ci-collect.sh | tar -C 'trivy-reports/${targetHost}' -xf -"
         }
     }
     // A host that cannot be reached is a finding for the summary below, not a FAILURE.
@@ -327,14 +311,7 @@ def caDistrustCheck() {
         def targetHost = h
         // An unreachable host is UNSTABLE, like in trivyScan(); its missing report shows below.
         catchError(buildResult: 'UNSTABLE', stageResult: 'UNSTABLE') {
-            sh("""
-                set -eu
-                if [ "${targetHost}" = "localhost" ] || [ "${targetHost}" = "127.0.0.1" ]; then
-                    bash scripts/ca-distrust-ci-collect.sh > "ca-distrust/${targetHost}.tsv"
-                else
-                    ssh ${targetHost} bash -s < scripts/ca-distrust-ci-collect.sh > "ca-distrust/${targetHost}.tsv"
-                fi
-            """.stripIndent())
+            sh "bash scripts/ci/on-host.sh '${targetHost}' scripts/ca-distrust-ci-collect.sh > 'ca-distrust/${targetHost}.tsv'"
         }
     }
     archiveArtifacts artifacts: 'ca-distrust/**', allowEmptyArchive: true

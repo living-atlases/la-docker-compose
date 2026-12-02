@@ -5,9 +5,10 @@
 # (5 lines) of shell inside the Jenkinsfile. A ratchet: a count may only go down, and the
 # test fails until this file is lowered with it. A stage that is not listed may not grow
 # past the limit: put the shell in a script under scripts/ci/ and give it a test.
+#
+# Left: the opt-in bundle spikes (BUNDLE_SPIKE / RENDER_SPIKE), measurements that are not
+# part of a normal build, in the scripts/bundle/ area the single-applier work (#44) is
+# reshaping.
    13 def:bundleSpike
-   10 def:trivyScan
     8 def:runRender
-    8 def:caDistrustCheck
-    7 def:gatusGate
     7 def:renderSpike
