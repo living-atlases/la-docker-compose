@@ -12,7 +12,8 @@
 #   4. no warnings file configured: nothing is written;
 #   5. drift: the published tag is pinned to the Dockerfile's content, so editing the
 #      Dockerfile without bumping airflow_overlay_image_version goes red here;
-#   6. the Jenkinsfile exports the warnings file to the deploy and reads it back.
+#   6. the deploy (scripts/ci/run-playbook.sh) exports the warnings file, and the
+#      Jenkinsfile reads it back after each run.
 # ~15s, no Docker, no root.
 set -eu
 cd "$(dirname "$0")/.."
@@ -173,14 +174,18 @@ SHIM_FAIL_UP=1 run -e la_compose_deploy_warnings_file=
 pass "without la_compose_deploy_warnings_file a failure is only reported in the log"
 
 # --- 6. the Jenkinsfile reads the warnings back ----------------------------------------
-"$PY" - "$ROOT/Jenkinsfile" <<'PY' || fail "Jenkinsfile does not turn deploy warnings into UNSTABLE"
+"$PY" - "$ROOT/Jenkinsfile" "$ROOT/scripts/ci/run-playbook.sh" <<'PY' || fail "Jenkinsfile does not turn deploy warnings into UNSTABLE"
 import re, sys
 j = open(sys.argv[1]).read()
-calls = [m.start() for m in re.finditer(r"ansible-playbook (?:\$\{playbook\}|playbooks/site\.yml) ", j)]
+rp = open(sys.argv[2]).read()
+# Both playbook runs (deploy and hot redeploy) go through scripts/ci/run-playbook.sh (#42),
+# which exports the warnings file before ansible-playbook...
+calls = [m.start() for m in re.finditer(r"scripts/ci/run-playbook\.sh --playbook", j)]
 assert len(calls) >= 2, calls
+exp, run = rp.find("export LA_COMPOSE_DEPLOY_WARNINGS="), rp.find('ansible-playbook "$playbook"')
+assert 0 <= exp < run, "run-playbook.sh does not export LA_COMPOSE_DEPLOY_WARNINGS before ansible-playbook"
+# ...and the Jenkinsfile reads it back after each.
 for pos in calls:
-    head = j[max(0, pos - 3000):pos]
-    assert "export LA_COMPOSE_DEPLOY_WARNINGS=" in head, "no LA_COMPOSE_DEPLOY_WARNINGS before %d" % pos
     tail = j[pos:pos + 1500]
     assert "reportDeployWarnings(" in tail, "no reportDeployWarnings() after %d" % pos
 fn = re.search(r"def reportDeployWarnings\(.*?\n}\n", j, re.S)
