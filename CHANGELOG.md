@@ -10,7 +10,53 @@ edit by hand, write the notes in the annotated tag instead.
 
 ## Unreleased
 
-Nothing yet.
+#### Documentation
+
+- add auth, images and docs to the area label list ([cfc7d2c](https://github.com/living-atlases/la-docker-compose/commit/cfc7d2c5427722e039a9d233861a111e1ceb390d))
+- issue template and issue/label conventions for contributors ([8d647cf](https://github.com/living-atlases/la-docker-compose/commit/8d647cf282393bd9385dd6dff31387f97f35e324))
+
+<a name="v1.16.1"></a>
+
+## v1.16.1 - 2026-12-02
+
+**set-service-version finds pipelines hosts, and a steadier postfix test**
+
+Validated by build #563 (la-docker-compose-tests) on this exact commit
+(44ebbb7), SUCCESS in 194 min, 2026-12-02. CLEAN_MACHINE on the three hosts
+of the default topology, with the medium dataset ingested and
+GATUS_ALL_BLOCKING=true.
+
+What #563 proved:
+  - Unit tests: scripts/run-tests.sh, 109 passed, 0 failed, 1028 s.
+  - Gatus Deep checks: GATE-PASSED (10/10)
+  - Gatus Deep + Data checks: GATE-PASSED (15/15)
+  - Gatus all endpoints: GATE-PASSED (139/139)
+  - Airflow ingest E2E: 2099 records in biocache-service and in data hub dh1.
+  - BIE taxonomy import: 53 documents live, /search?q=Acacia returns 3.
+  - JUnit: 106 passed, 0 failed.
+
+Fixes:
+  - scripts/set-service-version.sh finds a service on a host that runs
+    pipelines, not only on the docker_compose hosts.
+  - The postfix image test gives a first start 180 s to come up healthy,
+    not 90, and fails at once if the container exits (TASK-144).
+
+Known: the ingest probe still reports a slow first answer from collectory as
+unreachable (issue #25); it passed in #563 and failed in #562.
+
+### Commits (3 since v1.16.0)
+
+#### Fixes
+
+- **set-service-version**: find services on hosts that run pipelines ([ffa0d54](https://github.com/living-atlases/la-docker-compose/commit/ffa0d5456b115ab5f8e318e962614b876e974ffe))
+
+#### Tests and CI
+
+- **postfix-image**: 180 s to come up healthy, not 90 ([44ebbb7](https://github.com/living-atlases/la-docker-compose/commit/44ebbb7a6688cdb0d42c8173e261b1d57177861f))
+
+#### Documentation
+
+- **changelog**: v1.16.0 ([37b06db](https://github.com/living-atlases/la-docker-compose/commit/37b06dbfc6be9c145f4296f830318249c156eec1))
 
 <a name="v1.16.0"></a>
 
