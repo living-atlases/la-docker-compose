@@ -6,7 +6,7 @@
 #   3. healthy on a first start, after a restart, and after a recreate that keeps the
 #      image's anonymous volumes (compose does that; 5.2.0 added /var/run/ and others,
 #      where a stale pid file would stop a daemon from coming back).
-# Needs Docker and the image (pulled if missing); ~1 min. Its containers are removed on exit.
+# Needs Docker and the image (pulled if missing); ~1 min, up to 3 min per start under load. Its containers are removed on exit.
 set -u
 cd "$(dirname "$0")/.."
 docker info >/dev/null 2>&1 || { echo "[SKIP] no Docker here"; exit 0; }
@@ -42,8 +42,20 @@ else
 fi
 
 # 3. Starts, restarts, recreates.
-healthy() { local i; for i in $(seq 45); do
-  [ "$(docker inspect -f '{{.State.Health.Status}}' "$1" 2>/dev/null)" = healthy ] && return 0; sleep 2; done
+# 180 s, not 90: under the parallel runner a first start took longer than 90 s (#560,
+# TASK-144) though the same image came up in seconds on a quiet host. A container that
+# exits fails at once instead of using up the wait.
+HEALTH_TIMEOUT=${PFX_HEALTH_TIMEOUT:-180}
+healthy() { local end=$((SECONDS + HEALTH_TIMEOUT)) st
+  while [ "$SECONDS" -lt "$end" ]; do
+    st=$(docker inspect -f '{{.State.Status}} {{.State.Health.Status}}' "$1" 2>/dev/null)
+    case "$st" in
+      "running healthy") return 0 ;;
+      exited*|dead*) echo "$1 is $st" >&2; break ;;
+    esac
+    sleep 2
+  done
+  echo "$1 not healthy after ${HEALTH_TIMEOUT}s (last state: ${st:-none})" >&2
   docker logs "$1" 2>&1 | tail -15 >&2; return 1; }
 hc=(--health-cmd "nc -w 3 127.0.0.1 25 </dev/null | grep -q '^220'" --health-interval 3s --health-start-period 5s)
 docker run -d --name "$C" -e ALLOWED_SENDER_DOMAINS=example.org "${hc[@]}" "$IMG" >/dev/null
