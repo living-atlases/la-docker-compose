@@ -35,6 +35,16 @@ services:
       # infrastructure/wait-for-branding.yml.
       wait-for-branding:
         condition: service_completed_successfully
+      # collectory loads <biocache_service_url>/facets/i18n.properties into its message
+      # source; a 502 at boot (biocache-service still down) is cached and every page then
+      # fails in <g:message> (#21). See infrastructure/wait-for-biocache-service.yml.
+      wait-for-biocache-service:
+        condition: service_completed_successfully
+{% if not _cas_local %}
+      # CAS on another host: depends_on cannot reach it, the OIDC gate can (#21).
+      wait-for-cas:
+        condition: service_completed_successfully
+{% endif %}
 {% if _i18n_dep %}
       i18n-init:
         condition: service_completed_successfully

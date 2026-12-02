@@ -1,0 +1,19 @@
+services:
+  # biocache-service readiness gate (#21).
+  #
+  # collectory and bie-hub load biocache-service's message bundle
+  # (<biocache_service_url>/facets/i18n.properties) into their message source. A 502 there
+  # leaves it null, and every page then fails in <g:message> / <g:applyLayout> with an NPE
+  # (HTTP 500) until the container is restarted. Build #563: bie-hub and bie-hub-testhub
+  # (other hosts) and collectory (same host) all booted into a 502 because biocache-service
+  # was still down, and needed converge restarts, bie-hub two of them.
+  #
+  # biocache-service may run on another host, so this polls the very URL the hubs fetch.
+  # It waits for the chain biocache-service -> its Solr collection gate -> Solr, which is why
+  # init-solr creates the collections before `compose up` (see tasks/main.yml).
+{% with gate_name = 'wait-for-biocache-service',
+        gate_url = (biocache_service_url | default('https://records-ws')) ~ '/facets/i18n.properties',
+        gate_what = "biocache-service's i18n bundle",
+        gate_limit = wait_for_biocache_service_limit | default(120) %}
+{% include '_wait-for-url.yml.j2' %}
+{% endwith %}

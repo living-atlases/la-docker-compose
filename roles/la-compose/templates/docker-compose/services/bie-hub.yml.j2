@@ -19,6 +19,12 @@ services:
       # (branding may live on another host); see infrastructure/wait-for-branding.yml.
       {{ brand_gate }}:
         condition: service_completed_successfully
+      # Same for biocache-service's i18n bundle, which bie-hub loads at boot from
+      # <biocache_service_url>/facets/i18n.properties: a 502 there is cached and every page
+      # fails in <g:applyLayout> (#21). One gate per host, shared by every hub instance:
+      # they all use the portal's biocache-service.
+      wait-for-biocache-service:
+        condition: service_completed_successfully
     volumes:
       - {{ data_dir }}/{{ inst.bie_hub }}:/data/ala-bie-hub
       # Explicit bind of the config subdir (also reachable via the parent bind above;

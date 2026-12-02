@@ -1,6 +1,15 @@
 ---
 # Solr Collection Initialization Tasks
-# Called from main.yml after `docker compose up`, before post-deploy health check.
+# Called from main.yml BEFORE the main `docker compose up` (#21), the way init-databases.yml
+# provisions the databases: it starts Solr (and the ZooKeeper it depends on) by itself, then
+# creates the collections, so biocache-service never boots into "Collection not found".
+#
+# It used to run after `up`, and that could not work on a clean machine: `up` blocks until
+# every one-shot gate has exited, including biocache-service's wait-for-solr-collection, and
+# Ansible runs no later task on any host until `up` has returned on all of them. The gate
+# always gave up first (build #563: gave up at 11:35, collection created at 11:39), and
+# biocache-service, then collectory and bie-hub behind it, had to be revived by the health
+# gate's converge restarts.
 #
 # Replaces the old one-shot `solr-init` compose service, which only ran once at
 # create time: when it was created while ZooKeeper was still unhealthy its
@@ -11,6 +20,30 @@
 # This task is idempotent and re-runs every deploy: it uploads the configsets
 # (upconfig overwrites) and creates each collection only if LIST shows it missing.
 # Pattern mirrors init-databases.yml and reuses ala-install solrcloud_config logic.
+
+# Same guard as init-databases.yml: only on a host whose compose defines solr. Naming the
+# service activates its `dbs` profile, and its depends_on brings ZooKeeper up first.
+# --no-recreate: an existing Solr is left as it is; the main `up` still applies any change.
+- name: "Solr Init: List services defined in this host's compose"
+  ansible.builtin.command: docker compose config --services
+  args:
+    chdir: "{{ docker_compose_data_dir }}"
+  register: solr_compose_services
+  changed_when: false
+  become: true
+  tags:
+    - solr-init
+
+- name: "Solr Init: Start Solr (and ZooKeeper) ahead of the rest of the stack"
+  ansible.builtin.command: docker compose up -d --no-recreate solr
+  args:
+    chdir: "{{ docker_compose_data_dir }}"
+  register: solr_pre_up
+  changed_when: "'Started' in solr_pre_up.stderr or 'Created' in solr_pre_up.stderr"
+  become: true
+  when: "'solr' in solr_compose_services.stdout_lines"
+  tags:
+    - solr-init
 
 - name: "Solr Init: Detect running solr container"
   ansible.builtin.command: docker ps --filter name=la_solr --format '{{ "{{" }}.Names{{ "}}" }}'

@@ -607,6 +607,19 @@
         - deploy
         - db-init
 
+    # Before the main `up`, like the databases above (#21): init-solr starts Solr on its own
+    # and creates the collections, so biocache-service finds them when it boots. After `up`
+    # it could never be in time: `up` waits for wait-for-solr-collection, and no host runs a
+    # later task until every host's `up` has returned. See the header of init-solr.yml.
+    - name: "Solr: Initialize collections (idempotent: LIST then CREATE if missing)"
+      ansible.builtin.include_tasks: init-solr.yml
+      when:
+        - auto_deploy | default(true) | bool
+      tags:
+        - docker-compose
+        - deploy
+        - solr-init
+
     # Surgical cleanup: restart only unhealthy la_* containers (a restart
     # resets the sticky health state just like a recreate, but keeps the
     # container + ID — no redeploy-time churn from flapping OIDC healthchecks).
@@ -1049,15 +1062,6 @@
             - airflow_dags_src.stat.exists
             - la_compose_deploy_warnings_file | default('') | length > 0
             - (airflow_overlay_pull.rc | default(0)) != 0 or (airflow_overlay_up.rc | default(0)) != 0
-
-    - name: "Solr: Initialize collections (idempotent: LIST then CREATE if missing)"
-      ansible.builtin.include_tasks: init-solr.yml
-      when:
-        - auto_deploy | default(true) | bool
-      tags:
-        - docker-compose
-        - deploy
-        - solr-init
 
     - name: "CAS: Initialize admin account and OIDC services"
       ansible.builtin.include_tasks: init-cas-admin.yml

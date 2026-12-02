@@ -1,0 +1,21 @@
+services:
+  # CAS OIDC readiness gate (#21).
+  #
+  # pac4j fetches the OIDC discovery document ONCE, when the app's security config is built
+  # at boot. If CAS is not serving yet that fetch fails and the client keeps
+  # `opMetadataResolver = null`: every protected route then answers 500 ("Cannot invoke
+  # ...getCodeChallengeMethods() because opMetadataResolver is null") until the container is
+  # restarted. The container stays up, so Docker never restarts it. Build #563: spatial-hub
+  # and data-quality booted at 11:30 on the host without CAS, got a 502 from
+  # auth/cas/oidc/.well-known, CAS served it from 11:31:26, and both needed a converge
+  # restart 22 minutes later.
+  #
+  # CAS is usually on another host, so this is an HTTP poll of the discovery URL the apps
+  # are configured with, not a depends_on. The document is served by CAS itself as soon as
+  # it is up; it needs nothing from the post-up init-cas-admin task.
+{% with gate_name = 'wait-for-cas',
+        gate_url = oidc_discoveryUri | default(discoveryUri | default((auth_base_url | default('https://auth')) ~ '/cas/oidc/.well-known')),
+        gate_what = 'the CAS OIDC discovery document',
+        gate_limit = wait_for_cas_limit | default(120) %}
+{% include '_wait-for-url.yml.j2' %}
+{% endwith %}

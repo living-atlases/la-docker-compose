@@ -2958,6 +2958,29 @@
     - solr
     - docker-compose
 
+# Cold-start gates (#21), same shape and reasoning as the two above: base.yml.j2 includes
+# each only on a host that runs one of its dependants, and generating them everywhere costs
+# nothing (an include without its file kills every compose command on the host, #348).
+- name: Generate wait-for-cas.yml (CAS OIDC readiness gate)
+  ansible.builtin.template:
+    src: docker-compose/infrastructure/wait-for-cas.yml.j2
+    dest: "{{ docker_compose_data_dir }}/infrastructure/wait-for-cas.yml"
+    mode: '0644'
+    owner: "{{ docker_compose_userid }}"
+    group: "{{ docker_compose_usergid }}"
+  tags:
+    - docker-compose
+
+- name: Generate wait-for-biocache-service.yml (biocache-service i18n readiness gate)
+  ansible.builtin.template:
+    src: docker-compose/infrastructure/wait-for-biocache-service.yml.j2
+    dest: "{{ docker_compose_data_dir }}/infrastructure/wait-for-biocache-service.yml"
+    mode: '0644'
+    owner: "{{ docker_compose_userid }}"
+    group: "{{ docker_compose_usergid }}"
+  tags:
+    - docker-compose
+
 # nginx.yml is generated later (search "Generate nginx.yml (after collecting aliases)")
 # so that nginx_docker_internal_aliases includes hostnames from all nginx_vhost
 # include_role calls — including branding, mailhog, and gatus — letting the

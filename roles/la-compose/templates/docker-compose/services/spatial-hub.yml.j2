@@ -55,8 +55,12 @@ services:
     container_name: {{ spatial_docker_host | default('la_spatial-hub') }}
     profiles: [app-core, full]
     extra_hosts: {{ docker_extra_hosts_dict | default({}) | to_json }}
-{% if spatial_skin_active | default(false) | bool %}
     depends_on:
+      # Same OIDC boot race as data-quality (#21): spatial-hub caches a null
+      # opMetadataResolver if CAS is not serving discovery yet. See infrastructure/wait-for-cas.yml.
+      wait-for-cas:
+        condition: service_completed_successfully
+{% if spatial_skin_active | default(false) | bool %}
       # Start only after la_spatial-skin-init has staged spatial-layout.gsp into the views bind below,
       # so the external-views resolver finds the layout on first boot (else skin.layout=spatial-layout
       # renders against a missing layout -> 500). Same-host services only; spatial-skin-init is defined

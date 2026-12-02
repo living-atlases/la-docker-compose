@@ -28,9 +28,14 @@ services:
     networks:
       default: {}
       {{ docker_network | default('internal') }}:
+    depends_on:
+      # pac4j reads the OIDC discovery document once, at boot; booting before CAS serves it
+      # leaves opMetadataResolver null and every protected route a 500 until a restart (#21).
+      # CAS is usually on another host: see infrastructure/wait-for-cas.yml.
+      wait-for-cas:
+        condition: service_completed_successfully
     # The role config repoints the datasource to PostgreSQL; gate only when postgres is co-located.
 {% if datastore_endpoints.get('postgres', {}).get('colocated', false) %}
-    depends_on:
       postgres:
         condition: service_healthy
 {% endif %}

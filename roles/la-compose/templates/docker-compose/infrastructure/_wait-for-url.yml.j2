@@ -1,0 +1,44 @@
+{# Shared body of the HTTP readiness gates (wait-for-cas.yml.j2, wait-for-biocache-service.yml.j2).
+   Expects: gate_name, gate_url, gate_what (what it waits for, for the log), gate_limit (polls).
+
+   A one-shot that polls the very URL its dependants fetch at boot until it answers HTTP 200,
+   so they never start into the 502 they would cache for the life of the process (#21). It is
+   a curl over the public URL (extra_hosts + nginx), so it works wherever the dependency runs:
+   `depends_on` cannot reach another host, this can. Bounded, and it always exits 0, so it
+   can never deadlock `compose up`; when it gives up, the health gate's converge restart is
+   what is left, and the log says what was missing. GATE_SLEEP exists for
+   scripts/test-cold-start-gates.sh, which runs this script for real. #}
+  {{ gate_name }}:
+    container_name: la_{{ gate_name }}
+    profiles: [app-core, full]
+    extra_hosts: {{ docker_extra_hosts_dict | default({}) | to_json }}
+    image: curlimages/curl:8.11.1
+    networks:
+      default: {}
+      {{ docker_network | default('internal') }}: {}
+    environment:
+      TZ: {{ server_tz | default('UTC') }}
+      GATE_URL: "{{ gate_url }}"
+      GATE_LIMIT: "{{ gate_limit }}"
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        echo "{{ gate_name }}: waiting for {{ gate_what }}: polling $$GATE_URL until it answers HTTP 200"
+        n=0
+        while true; do
+          code=$$(curl -sk -o /dev/null -w '%{http_code}' --max-time 5 "$$GATE_URL" 2>/dev/null || echo 000)
+          if [ "$$code" = "200" ]; then
+            echo "{{ gate_name }}: {{ gate_what }} ready (HTTP 200) after $$n tries"
+            exit 0
+          fi
+          n=$$((n + 1))
+          if [ "$$n" -ge "$$GATE_LIMIT" ]; then
+            echo "{{ gate_name }}: giving up after $$n tries: $$GATE_URL last answered HTTP $$code."
+            echo "{{ gate_name }}: starting the services that need {{ gate_what }} anyway; if they cache the"
+            echo "{{ gate_name }}: failure, the health gate's converge restart revives them once it serves."
+            exit 0
+          fi
+          echo "{{ gate_name }}: not ready (HTTP $$code), retry $$n in $${GATE_SLEEP:-3}s"
+          sleep "$${GATE_SLEEP:-3}"
+        done
+    restart: "no"
