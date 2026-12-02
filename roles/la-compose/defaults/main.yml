@@ -765,6 +765,15 @@ docker_recreate_services_list: >-
   {{ (docker_recreate_services if docker_recreate_services is not string
       else docker_recreate_services.split(',')) | map('trim') | select | list }}
 
+# The apply steps (pull, cleanup, heal, detect, gate, up, recreate, restart, health) are one
+# script, files/la-compose-apply.sh, which scripts/bundle/host-apply.sh runs too (#44). The
+# role copies it, with the two helpers it calls, into this dir on the host (apply-tools.yml)
+# and calls one step per task: the argv below plus the step and its flags. state/ carries the
+# config hashes from the detect step to the restart step.
+la_compose_apply_dir: "{{ docker_compose_data_dir }}/.la-apply"
+la_compose_apply_cmd: ["bash", "{{ la_compose_apply_dir }}/la-compose-apply.sh"]
+la_compose_apply_args: ["--compose-dir", "{{ docker_compose_data_dir }}", "--state-dir", "{{ la_compose_apply_dir }}/state"]
+
 # Java4Shell (CVE-2026-114938): RCE pre-auth in HotSpot of JDK 17.0.6..17.0.27 on CPUs with
 # AVX-512 VBMI. Until upstream Temurin images are corrected, the mitigation is to turn off the
 # Base64 intrinsic. It goes in JAVA_TOOL_OPTIONS because the JVM reads it whatever the image's

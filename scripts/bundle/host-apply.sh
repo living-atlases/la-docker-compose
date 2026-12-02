@@ -10,7 +10,7 @@
 #
 # Input: --dir DIR from scripts/bundle/render.sh --export: bundle.tgz, excluded.txt,
 # host-state/ (root crontab entries and sysctl.d files the render wrote: an explicit
-# allowlist), recreate-drifted-services.sh and wait-for-health.sh. The apply metadata travels
+# allowlist), la-compose-apply.sh, recreate-drifted-services.sh and wait-for-health.sh. The apply metadata travels
 # inside the bundle (<compose dir>/.bundle-meta.json, from roles/la-compose/tasks/bundle-meta.yml)
 # and is checked BEFORE anything on the host changes: format, and that the bundle was
 # rendered for --host (the controller applies many hosts at once; a mix-up must not write
@@ -23,10 +23,13 @@
 #             touching existing dirs' owners/modes (--no-overwrite-dir: apps chown their own
 #             dirs at runtime)
 #   volumes   create the external volumes that are missing (la-volumes: driver local, no opts)
+# From branding on, every step is la-compose-apply.sh (roles/la-compose/files), the same code
+# the Ansible deploy runs (#44); this script only maps .bundle-meta.json onto its flags.
 #   branding  docker buildx bake the branding targets when an image with the tag the render
 #             computed (a hash of its sources and build inputs) is missing, as build-images.yml
 #   pull      pinned tags only when missing, mutable tags always (as build-images.yml)
-#   predeploy drop compose state metadata, `down` only with force_recreate, restart unhealthy la_*
+#   predeploy drop compose state metadata, `down` only with force_recreate, restart unhealthy la_*,
+#             hash the watched config trees against .config-hashes
 #   gate      abort if `up --remove-orphans` would delete a running service (allow_service_removal)
 #   up        --no-recreate (or --force-recreate), then recreate drifted containers: one-shots,
 #             running ones with recreate_drifted_running, and the services named in
@@ -95,6 +98,8 @@ tar -xzOPf "$DIR/bundle.tgz" "$meta_path" >"$META"
 meta() { python3 -c 'import json,sys; v=json.load(open(sys.argv[1]))
 for k in sys.argv[2].split("."): v=v[k]
 print(json.dumps(v) if isinstance(v,(list,dict)) else ("true" if v is True else "false" if v is False else v))' "$META" "$1"; }
+# A knob an older render did not write: the role's default.
+meta_or() { meta "$1" 2>/dev/null || echo "$2"; }
 [ "$(meta format)" = 1 ] || { echo "unknown bundle format $(meta format)"; fail check 1; }
 [ "$(meta inventory_hostname)" = "$EXPECT_HOST" ] ||
   { echo "this bundle was rendered for $(meta inventory_hostname), not $EXPECT_HOST"; fail check 1; }
@@ -106,15 +111,6 @@ COMPOSE_DIR=$(meta compose_dir)
   { echo "no $COMPOSE_DIR/docker-compose.yml: this host was never deployed with Ansible, which the first deploy still needs"; fail check 1; }
 
 compose() { (cd "$COMPOSE_DIR" && docker compose "$@"); }
-retry() {
-  # As the role's pulls: 3 retries, 30 s apart (Docker Hub's token endpoint 500s now and then).
-  local i
-  for i in 1 2 3 4; do
-    "$@" && return 0
-    [ "$i" -lt 4 ] && { echo "retrying in ${RETRY_DELAY:-30}s: $*"; sleep "${RETRY_DELAY:-30}"; }
-  done
-  return 1
-}
 
 # The image GC (docker-housekeeping, #428) skips while a deploy is in progress.
 touch "$MARKER"
@@ -201,137 +197,72 @@ for k, v in (json.load(sys.stdin).get("volumes") or {}).items():
   done <"$STATE_DIR/volumes"
 }
 
+# The steps from here on are the role's too: roles/la-compose/files/la-compose-apply.sh,
+# shipped next to this script by render.sh --export. Only the knobs are mapped here, from the
+# bundle's metadata onto its flags.
+APPLY="$DIR/la-compose-apply.sh"
+[ -f "$APPLY" ] || { echo "no $APPLY: export the bundle again with scripts/bundle/render.sh --export"; fail check 1; }
+apply_step() { bash "$APPLY" "$1" --compose-dir "$COMPOSE_DIR" --state-dir "$STATE_DIR" "${@:2}"; }
+words() { meta "$1" | python3 -c 'import json,sys; print(" ".join(json.load(sys.stdin)))'; }
+flag() { [ "$(meta_or "$1" false)" = true ] && echo "$2" || true; }
+
 branding() {
-  local targets
-  targets=$(meta branding_bake_targets | python3 -c 'import json,sys; print(" ".join(json.load(sys.stdin)))')
-  [ -n "$targets" ] || { echo "no branding to bake"; return 0; }
-  # The tags hash everything the images are built from (stage-branding-source.yml): when they
-  # are all here, a bake would rebuild the same images. As build-images.yml.
-  local img missing=""
-  for img in $(meta branding_images | python3 -c 'import json,sys; print(" ".join(json.load(sys.stdin)))'); do
-    docker image inspect "$img" >/dev/null 2>&1 || missing="$missing $img"
-  done
-  if [ -z "$missing" ] && [ "$(meta branding_images)" != "[]" ]; then
-    echo "branding images up to date: $(meta branding_images)"; return 0
-  fi
-  echo "baking branding, missing:${missing:- (no tags in the meta)}"
-  # A cache DB pointing at snapshots that are gone fails every build: drop it, build again.
-  # shellcheck disable=SC2086
-  (cd "$COMPOSE_DIR" && docker buildx bake -f docker-bake.hcl $targets) || {
-    docker buildx prune -af
-    (cd "$COMPOSE_DIR" && docker buildx bake -f docker-bake.hcl $targets)
-  }
+  # shellcheck disable=SC2046
+  apply_step branding --targets "$(words branding_bake_targets)" --images "$(words branding_images)" $(flag branding_rebuild --rebuild)
 }
 
 pull() {
-  local policy cfg pullable mutable
   [ "$(meta pull)" = true ] || { echo "no docker_registry: nothing to pull"; return 0; }
-  policy=$(meta pull_policy)
-  # --policy overrides each service's pull_policy, so the services are named: the locally
-  # built branding images (pull_policy: never) are not pullable (#491). Same split as
-  # roles/la-compose/tasks/build-images.yml.
-  cfg=$(compose config --format json)
-  pullable=$(printf '%s' "$cfg" | python3 -c '
-import json, sys
-for n, s in json.load(sys.stdin)["services"].items():
-    if "image" in s and s.get("pull_policy") not in ("never", "build"):
-        print(n)')
-  [ -n "$pullable" ] || return 0
-  # shellcheck disable=SC2086
-  retry compose pull --quiet --policy "$policy" $pullable
-  [ "$policy" = always ] && return 0
-  mutable=$(printf '%s' "$cfg" | python3 -c '
-import json, re, sys
-pat = re.compile(r"(:latest$)|(^[^:@]*$)|(/[^/:@]*$)")
-for n, s in json.load(sys.stdin)["services"].items():
-    if "image" in s and s.get("pull_policy") not in ("never", "build") and pat.search(s["image"]):
-        print(n)')
-  # shellcheck disable=SC2086
-  [ -z "$mutable" ] || retry compose pull --quiet --policy always $mutable
+  apply_step pull --policy "$(meta pull_policy)"
 }
 
+# The meta's config watch list as the detect step reads it, one "service dir [extra dirs]" per
+# line: the same lines config-restart-detect.yml feeds it (scripts/test-i18n-overlay.sh).
+watch_lines() {
+  meta config_watch | python3 -c '
+import json, sys
+for e in json.load(sys.stdin): print(e["service"], e["path"], *e.get("extra_paths", []))'
+}
+
+# As the role: cleanup, (the role provisions databases here), heal, detect. The epoch is the
+# start of this apply: the config was restored after it, so a container started since (heal
+# restarted it, say) already reads the new config and is not restarted again.
 predeploy() {
-  local sick
-  find "$COMPOSE_DIR" -maxdepth 1 -name '.docker-compose*.yml' -delete || true
-  if [ "$(meta force_recreate)" = true ]; then compose down --remove-orphans; fi
-  sick=$(docker ps -a --filter health=unhealthy --filter name=la_ --format '{{.Names}}')
-  [ -n "$sick" ] || return 0
-  echo "restarting unhealthy containers (health state reset, IDs kept):" $sick
-  echo "$sick" | xargs -r docker restart >/dev/null || true
+  # shellcheck disable=SC2046
+  apply_step cleanup $(flag force_recreate --force-recreate)
+  # shellcheck disable=SC2046
+  apply_step heal $(flag docker_desktop_workaround --desktop-workaround)
+  watch_lines | apply_step detect --watch - --epoch "$t0"
 }
 
 gate() {
-  local gone
-  gone=$(comm -23 <(compose ps --services --status=running | sort -u) <(compose config --services | sort -u))
-  [ -n "$gone" ] || return 0
-  echo "SAFETY GATE: \`up --remove-orphans\` would delete these running services, missing from the bundle:" $gone
-  [ "$(meta allow_service_removal)" = true ] || return 1
-  echo "allow_service_removal=true: proceeding"
-}
-
-# Same hash as the role's config-restart-detect.yml, extra_paths (i18n overlay dirs) included.
-hashes() {
-  local svc path extra x dirs
-  meta config_watch | python3 -c '
-import json, sys
-for e in json.load(sys.stdin): print(e["service"], e["path"], *e.get("extra_paths", []))' | while read -r svc path extra; do
-    [ -d "$path" ] || continue
-    dirs=("$path")
-    for x in $extra; do [ -d "$x" ] && dirs+=("$x"); done
-    printf '%s %s\n' "$svc" "$(find "${dirs[@]}" -type f -print0 | sort -z | xargs -0 -r sha256sum | sha256sum | awk '{print $1}')"
-  done
+  # shellcheck disable=SC2046
+  apply_step gate $(flag allow_service_removal --allow-service-removal)
 }
 
 up() {
-  hashes >"$STATE_DIR/config-hashes.now"
-  date +%s >"$STATE_DIR/preup-epoch"
-  if [ "$(meta force_recreate)" = true ]; then
-    compose up -d --remove-orphans --force-recreate
-    return 0
-  fi
-  compose up -d --remove-orphans --no-recreate
-  local running="" only="" names="$RECREATE_SERVICES"
-  [ "$(meta recreate_drifted_running)" = true ] && running=--running
+  if [ "$(meta force_recreate)" = true ]; then apply_step up --force-recreate; return 0; fi
+  apply_step up
+  local names="$RECREATE_SERVICES" args=()
   if ! $RECREATE_SERVICES_SET; then
-    names=$(meta recreate_services 2>/dev/null | python3 -c 'import json,sys; print(",".join(json.load(sys.stdin)))' 2>/dev/null || true)
+    names=$(meta_or recreate_services '[]' | python3 -c 'import json,sys; print(",".join(json.load(sys.stdin)))')
   fi
-  [ -z "$names" ] || only="--only $names"
-  # shellcheck disable=SC2086
-  (cd "$COMPOSE_DIR" && bash "$DIR/recreate-drifted-services.sh" $running $only)
+  [ "$(meta recreate_drifted_running)" = true ] && args+=(--running)
+  [ -z "$names" ] || args+=(--only "$names")
+  apply_step recreate "${args[@]}"
 }
 
 restart() {
-  local preup svc h old started
-  if [ -n "$(docker ps --filter 'name=^la_nginx$' --filter status=running -q)" ]; then
-    docker exec la_nginx nginx -t ||
-      { echo "nginx -t rejected the new config: NOT reloading (the old one keeps serving)"; return 1; }
-    docker exec la_nginx nginx -s reload
-  fi
-  preup=$(cat "$STATE_DIR/preup-epoch")
-  if [ -f "$COMPOSE_DIR/.config-hashes" ]; then
-    while read -r svc h; do
-      # Last line wins, as the role's dict() of the snapshot.
-      old=$(awk -v s="$svc" '$1==s {v=$2} END {print v}' "$COMPOSE_DIR/.config-hashes")
-      [ -n "$old" ] && [ "$old" != "$h" ] || continue
-      # The id comes from compose, not from the name la_$svc: namematching's container is
-      # la_namematching_service, so the guessed name never existed (see config-restart-apply.yml).
-      cid=$(compose ps -q "$svc" 2>/dev/null | head -1)
-      if [ -z "$cid" ] || ! started=$(docker inspect -f '{{.State.StartedAt}}' "$cid" 2>/dev/null); then
-        echo "$svc: SKIP no-container"; continue
-      fi
-      if [ "$(date -d "$started" +%s)" -gt "$preup" ]; then echo "$svc: SKIP recreated-by-compose-up"; continue; fi
-      compose restart "$svc"
-      echo "$svc: RESTARTED (config changed)"
-    done <"$STATE_DIR/config-hashes.now"
-  fi
-  install -m 0644 "$STATE_DIR/config-hashes.now" "$COMPOSE_DIR/.config-hashes"
+  # shellcheck disable=SC2046
+  apply_step restart $([ "$(meta_or config_change_restart true)" = true ] || echo --no-restart)
 }
 
 health() {
-  CONVERGE_ROUNDS=$(meta health.converge_rounds) CONVERGE_TIMEOUT=$(meta health.converge_timeout) \
-  CONVERGE_SETTLE_WAITS=$(meta health.converge_settle_waits) \
-    timeout -k 30 "$(meta health.budget)" bash "$DIR/wait-for-health.sh" \
-      --compose-dir "$COMPOSE_DIR" --timeout "$(meta health.timeout)" --check-interval "$(meta health.interval)"
+  # shellcheck disable=SC2046
+  apply_step health --budget "$(meta health.budget)" --timeout "$(meta health.timeout)" \
+    --interval "$(meta health.interval)" --rounds "$(meta health.converge_rounds)" \
+    --converge-timeout "$(meta health.converge_timeout)" --settle-waits "$(meta health.converge_settle_waits)" \
+    $(flag verbose_health_check --verbose)
 }
 
 step prep prep

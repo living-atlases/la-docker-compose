@@ -1,0 +1,17 @@
+---
+# The apply steps run from the host (files/la-compose-apply.sh, see la_compose_apply_dir in
+# defaults): copy it and the two helpers it calls from next to itself. Every task that calls
+# a step needs them, whatever --tags selected, hence `always`.
+- name: "Apply: copy the applier and its helpers to the host"
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "{{ la_compose_apply_dir }}/"
+    mode: "0755"
+  loop:
+    - la-compose-apply.sh
+    - recreate-drifted-services.sh
+    - "{{ role_path }}/../../scripts/wait-for-health.sh"
+  loop_control:
+    label: "{{ item | basename }}"
+  become: true
+  tags: [always]

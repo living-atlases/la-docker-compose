@@ -56,6 +56,11 @@
         - docker-compose
         - build
 
+    - name: "Apply: put the applier on the host"
+      ansible.builtin.include_tasks: apply-tools.yml
+      when: not (la_compose_render_only | default(false) | bool)
+      tags: [always]
+
     - name: Create dockerfiles subdirectory in output
       ansible.builtin.file:
         path: "{{ docker_compose_data_dir }}/dockerfiles"
@@ -559,32 +564,16 @@
         - deploy
         - pre-deploy-backup
 
-    - name: Clean up existing containers and networks before redeployment
-      block:
-        - name: Remove Docker Compose state metadata files
-          ansible.builtin.command: find "{{ docker_compose_data_dir }}" -maxdepth 1 -name ".docker-compose*.yml" -delete
-          become: true
-          changed_when: false
-          ignore_errors: true
-
-        # Destructive full teardown only on explicit force-recreate. The normal
-        # path relies on `docker compose up -d` idempotency: healthy services
-        # (nginx, gatus, ...) are left running and only changed services are
-        # recreated, so host ports 80/443 are never freed-and-rebound (which on
-        # Docker Desktop causes "address already in use" on the nginx rebind).
-        - name: Stop and remove existing docker compose deployment (force-recreate only)
-          ansible.builtin.command: docker compose down --remove-orphans
-          args:
-            chdir: "{{ docker_compose_data_dir }}"
-          become: true
-          register: compose_down_result
-          failed_when:
-            - compose_down_result.rc != 0
-            - "'No such file or directory' not in compose_down_result.stderr"
-            - "'No such container' not in compose_down_result.stderr"
-          changed_when: false
-          when: docker_force_recreate | default(false) | bool
-
+    # Compose's state metadata goes. The destructive full teardown (`down`) only on explicit
+    # force-recreate: the normal path relies on `up -d` idempotency, so healthy services
+    # (nginx, gatus, ...) stay running and host ports 80/443 are never freed-and-rebound
+    # (which on Docker Desktop causes "address already in use" on the nginx rebind).
+    - name: Clean up compose state before redeployment (down only with docker_force_recreate)
+      ansible.builtin.command:
+        argv: "{{ la_compose_apply_cmd + ['cleanup'] + la_compose_apply_args
+                  + (['--force-recreate'] if docker_force_recreate | default(false) | bool else []) }}"
+      become: true
+      changed_when: docker_force_recreate | default(false) | bool
       when:
         - auto_deploy | default(true) | bool
       tags:
@@ -733,12 +722,11 @@
         # config content changed). This matches the production contract, where
         # enforce-production-safety already forbids docker_force_recreate — a
         # deliberate full recreate stays available in CI/staging via that flag.
+        # The step is la-compose-apply.sh's `up`, as in the bundle apply.
         - name: Start Docker Compose services
-          ansible.builtin.command: >
-            docker compose up -d --remove-orphans
-            {{ '--force-recreate' if docker_force_recreate | default(false) | bool else '--no-recreate' }}
-          args:
-            chdir: "{{ docker_compose_data_dir }}"
+          ansible.builtin.command:
+            argv: "{{ la_compose_apply_cmd + ['up'] + la_compose_apply_args
+                      + (['--force-recreate'] if docker_force_recreate | default(false) | bool else []) }}"
           become: true
 
         # --no-recreate also keeps every existing container on its OLD definition: an

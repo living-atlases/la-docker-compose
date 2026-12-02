@@ -10,56 +10,19 @@
 # new compose file and abort on any disappearance unless the operator explicitly
 # passes allow_service_removal=true.
 
-- name: "Pre-up: Services defined in the new compose file"
-  ansible.builtin.command: docker compose config --services
-  args:
-    chdir: "{{ docker_compose_data_dir }}"
-  register: new_compose_services
+# The step is la-compose-apply.sh's `gate`, as in the bundle apply; it prints the services and
+# the way out (-e allow_service_removal=true) when it stops the deploy.
+- name: "Pre-up: ABORT if running services are missing from the new compose file"
+  ansible.builtin.command:
+    argv: "{{ la_compose_apply_cmd + ['gate'] + la_compose_apply_args
+              + (['--allow-service-removal'] if allow_service_removal | default(false) | bool else []) }}"
+  register: service_consistency
   become: true
   changed_when: false
-  tags: [docker-compose, deploy]
-
-# `compose ps` matches containers by the project label (same resolution as the
-# later `up`), so it also lists services that are no longer in the compose file
-# (the would-be orphans) — exactly the set we need to protect.
-- name: "Pre-up: Services of currently running compose containers"
-  ansible.builtin.command: docker compose ps --services --status=running
-  args:
-    chdir: "{{ docker_compose_data_dir }}"
-  register: running_compose_services
-  become: true
-  changed_when: false
-  tags: [docker-compose, deploy]
-
-- name: "Pre-up: Compute services that --remove-orphans would delete"
-  ansible.builtin.set_fact:
-    services_to_be_removed: "{{ running_compose_services.stdout_lines | difference(new_compose_services.stdout_lines) }}"
-  tags: [docker-compose, deploy]
-
-- name: "Pre-up: ABORT — running services missing from the new compose file"
-  ansible.builtin.fail:
-    msg: |
-      SAFETY GATE: `docker compose up --remove-orphans` would DELETE these
-      currently-running services, which are missing from the newly generated
-      docker-compose.yml:
-
-        {{ services_to_be_removed | join(', ') }}
-
-      Most likely causes: a config-generation bug, a SKIP_SERVICES change, or an
-      incomplete inventory. Fix the generation and re-run.
-
-      If the removal is INTENTIONAL, re-run with:
-        -e allow_service_removal=true
-      (data on external volumes survives; the containers do not)
-  when:
-    - services_to_be_removed | length > 0
-    - not (allow_service_removal | default(false) | bool)
   tags: [docker-compose, deploy]
 
 - name: "Pre-up: Service removal explicitly allowed — proceeding"
   ansible.builtin.debug:
-    msg: "allow_service_removal=true — compose up will remove: {{ services_to_be_removed | join(', ') }}"
-  when:
-    - services_to_be_removed | length > 0
-    - allow_service_removal | default(false) | bool
+    msg: "{{ service_consistency.stdout_lines }}"
+  when: service_consistency.stdout | default('') | length > 0
   tags: [docker-compose, deploy]

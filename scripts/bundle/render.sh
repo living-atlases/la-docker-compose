@@ -27,7 +27,7 @@
 #
 # --export also writes, per host, what scripts/bundle/host-apply.sh needs, to
 # DIR/export/<inventory_hostname>/ (root-only: the bundle holds secrets; the caller deletes it):
-# bundle.tgz, excluded.txt, recreate-drifted-services.sh, wait-for-health.sh and host-state/,
+# bundle.tgz, excluded.txt, la-compose-apply.sh, recreate-drifted-services.sh, wait-for-health.sh and host-state/,
 # the host state the render wrote outside the bundle: an ALLOWLIST (root's "#Ansible:" cron
 # jobs, the /etc/sysctl.d files the image did not have), never a diff of the whole container.
 set -euo pipefail
@@ -183,7 +183,8 @@ export_host() {
   docker cp "$ah:/var/cache/la-bundle/bundle.tgz" "$d/bundle.tgz"
   docker cp "$ah:/var/cache/la-bundle/excluded.txt" "$d/excluded.txt"
   chmod 0600 "$d/bundle.tgz"
-  cp "$REPO/roles/la-compose/files/recreate-drifted-services.sh" "$REPO/scripts/wait-for-health.sh" "$d/"
+  cp "$REPO/roles/la-compose/files/la-compose-apply.sh" "$REPO/roles/la-compose/files/recreate-drifted-services.sh" \
+    "$REPO/scripts/wait-for-health.sh" "$d/"
   docker exec "$ah" sh -c 'crontab -l 2>/dev/null || true' |
     awk '/^#Ansible: /{name=$0; next} name!="" {print name; print; name=""}' >"$d/host-state/crontab-root"
   [ -s "$d/host-state/crontab-root" ] || rm -f "$d/host-state/crontab-root"

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # roles/la-compose/tasks/recreate-drifted.yml, the role's half of docker_recreate_services
 # (TASK-131), without hosts: the real task file against a fake recreate-drifted-services.sh
-# that records its arguments and answers like the real one.
+# (next to the real la-compose-apply.sh) that records its arguments and answers like the real one.
 #   - empty: no --only; production gets no --running, ci does;
 #   - "a,b" and a YAML list both reach the script as --only a,b;
 #   - the script's exit 3 (a requested service still drifted) fails the play;
@@ -16,10 +16,13 @@ fail() { printf '[FAIL] %s\n' "$*" >&2; [ -f "$tmp/log" ] && tail -30 "$tmp/log"
 
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 [ -f "$repo/roles/la-compose/tasks/recreate-drifted.yml" ] || { fail "tasks/recreate-drifted.yml does not exist"; }
-mkdir -p "$tmp/roles/rd/tasks" "$tmp/roles/rd/files" "$tmp/cd"
+mkdir -p "$tmp/roles/rd/tasks" "$tmp/cd/.la-apply"
 ln -s "$repo/roles/la-compose/defaults" "$tmp/roles/rd/defaults"
 ln -s "$repo/roles/la-compose/tasks/recreate-drifted.yml" "$tmp/roles/rd/tasks/main.yml"
-cat >"$tmp/roles/rd/files/recreate-drifted-services.sh" <<'SH'
+# The role runs the real applier (la_compose_apply_dir defaults to <compose dir>/.la-apply),
+# which runs the recreate-drifted-services.sh next to it: this fake one.
+cp "$repo/roles/la-compose/files/la-compose-apply.sh" "$tmp/cd/.la-apply/"
+cat >"$tmp/cd/.la-apply/recreate-drifted-services.sh" <<'SH'
 #!/bin/bash
 echo "ARGS $*" >>"$RD_CALLS"
 only=""; while [ $# -gt 0 ]; do [ "$1" = --only ] && only=$2; shift; done

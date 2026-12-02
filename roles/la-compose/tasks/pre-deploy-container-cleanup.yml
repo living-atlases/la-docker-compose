@@ -18,35 +18,18 @@
 # The removal only remains as an opt-in Docker Desktop workaround, whose
 # port-forwarder holds :80/:443 bindings after stop (docker_desktop_workaround).
 
-- name: "Pre-deploy: List unhealthy la_* containers"
-  ansible.builtin.shell: docker ps -a --filter "health=unhealthy" --filter "name=la_" --format '{{ '{{' }}.Names{{ '}}' }}'
-  register: unhealthy_containers
-  become: true
-  changed_when: false
-  tags: [docker-compose, deploy]
-
+# The step is la-compose-apply.sh's `heal`, as in the bundle apply.
 - name: "Pre-deploy: Restart unhealthy la_* containers (resets health state, keeps container + ID)"
-  ansible.builtin.shell: |
-    docker ps -a --filter "health=unhealthy" --filter "name=la_" --format '{{ '{{' }}.Names{{ '}}' }}' \
-      | xargs -r docker restart
+  ansible.builtin.command:
+    argv: "{{ la_compose_apply_cmd + ['heal'] + la_compose_apply_args
+              + (['--desktop-workaround'] if docker_desktop_workaround | default(false) | bool else []) }}"
   become: true
   register: unhealthy_restart
-  failed_when: false
-  changed_when: unhealthy_restart.rc == 0
-  when: unhealthy_containers.stdout_lines | length > 0
+  changed_when: unhealthy_restart.stdout | length > 0
   tags: [docker-compose, deploy]
 
 - name: "Pre-deploy: Report restarted unhealthy containers"
   ansible.builtin.debug:
-    msg: "Restarted unhealthy containers (health state reset, IDs preserved): {{ unhealthy_containers.stdout_lines | join(', ') }}"
-  when: unhealthy_containers.stdout_lines | length > 0
-  tags: [docker-compose, deploy]
-
-- name: "Pre-deploy: Remove la_nginx (Docker Desktop port-binding workaround only)"
-  ansible.builtin.command: docker rm -f la_nginx
-  become: true
-  register: nginx_removal
-  failed_when: false
-  changed_when: nginx_removal.rc == 0
-  when: docker_desktop_workaround | default(false) | bool
+    msg: "{{ unhealthy_restart.stdout_lines }}"
+  when: unhealthy_restart.stdout | default('') | length > 0
   tags: [docker-compose, deploy]

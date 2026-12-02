@@ -88,15 +88,6 @@
 
     - name: Run health check script with timeout
       block:
-        - name: Copy wait-for-health.sh script to target
-          ansible.builtin.copy:
-            src: "{{ role_path }}/../../scripts/wait-for-health.sh"
-            dest: "{{ docker_compose_data_dir }}/wait-for-health.sh"
-            mode: "0755"
-            owner: "{{ docker_compose_userid }}"
-            group: "{{ docker_compose_usergid }}"
-          become: true
-
         # --timeout is an argument to the *script*; on its own it bounds nothing on the
         # Ansible side. A run that hung for over an hour here (gbif-es, 2026-07) came from a
         # silently dead SSH channel: `command` just keeps reading and no default task timeout
@@ -115,25 +106,21 @@
         # the gbif-es production deploy on 2026-08-05. Hence: the script's two converge knobs are
         # injected from role defaults here, and the budget below is DERIVED from the same three
         # variables, so wrapper and script cannot drift apart again.
+        # The step is la-compose-apply.sh's `health` (wait-for-health.sh under timeout(1)), as in
+        # the bundle apply; the script's converge knobs go in as flags.
         - name: Run health check with custom timeout
-          ansible.builtin.command: |
-            timeout -k 30 {{ health_gate_budget }} \
-            "{{ docker_compose_data_dir }}/wait-for-health.sh" \
-              --compose-dir "{{ docker_compose_data_dir }}" \
-              --timeout {{ health_check_timeout | default(300) }} \
-              --check-interval {{ health_check_interval | default(5) }} \
-              {% if verbose_health_check | default(false) %}--verbose{% endif %}
+          ansible.builtin.command:
+            argv: "{{ la_compose_apply_cmd + ['health'] + la_compose_apply_args
+                      + ['--budget', health_gate_budget | int | string,
+                         '--timeout', health_check_timeout | default(300) | int | string,
+                         '--interval', health_check_interval | default(5) | int | string,
+                         '--rounds', health_converge_rounds | default(2) | int | string,
+                         '--converge-timeout', health_converge_timeout | default(600) | int | string,
+                         '--settle-waits', health_converge_settle_waits | default(2) | int | string]
+                      + (['--verbose'] if verbose_health_check | default(false) | bool else []) }}"
           register: health_check_result
           become: true
           changed_when: false
-          # wait-for-health.sh reads both from the environment (CONVERGE_ROUNDS/CONVERGE_TIMEOUT,
-          # with its own defaults as the standalone fallback). It is deployed with `copy`, not
-          # `template`, so the environment is the only injection point — and the right one: the
-          # script stays runnable by hand for diagnostics.
-          environment:
-            CONVERGE_ROUNDS: "{{ health_converge_rounds | default(2) }}"
-            CONVERGE_TIMEOUT: "{{ health_converge_timeout | default(600) }}"
-            CONVERGE_SETTLE_WAITS: "{{ health_converge_settle_waits | default(2) }}"
           async: "{{ health_gate_budget | int + 120 }}"
           poll: 10
 

@@ -21,65 +21,30 @@
   ansible.builtin.include_tasks: config-watch.yml
   tags: [docker-compose, deploy, config-restart]
 
-# One line per service: "<service> <sha256-of-config-tree>". The hash covers
-# file paths AND content (sha256sum lines are themselves hashed), so renames,
-# additions and deletions all count as a change. Missing dirs are skipped.
-# extra_paths (the i18n overlay dirs a service mounts) join its tree; without them the hash is
-# the same as before they existed. scripts/bundle/host-apply.sh hashes the same way.
-- name: "Config-change: hash current config trees"
-  ansible.builtin.shell: |
-    while read -r svc dir extra; do
-      [ -d "$dir" ] || continue
-      dirs=("$dir")
-      for x in $extra; do [ -d "$x" ] && dirs+=("$x"); done
-      h=$(find "${dirs[@]}" -type f -print0 | sort -z | xargs -0 -r sha256sum | sha256sum | awk '{print $1}')
-      printf '%s %s\n' "$svc" "$h"
-    done <<'WATCHLIST'
-    {% for e in config_watch %}
-    {{ e.service }} {{ e.path }} {{ e.extra_paths | default([]) | join(' ') }}
-    {% endfor %}
-    WATCHLIST
-  args:
-    executable: /bin/bash
-  register: config_hashes_now
-  become: true
-  changed_when: false
-  tags: [docker-compose, deploy, config-restart]
-
-- name: "Config-change: read previous snapshot (if any)"
-  ansible.builtin.shell: cat "{{ docker_compose_data_dir }}/.config-hashes" 2>/dev/null || true
-  register: config_hashes_prev
-  become: true
-  changed_when: false
-  tags: [docker-compose, deploy, config-restart]
-
-# Changed = present in the previous snapshot with a different hash. Services
-# without a baseline are NOT restarted (fresh containers already carry the
-# current config); their hash simply enters the snapshot.
-- name: "Config-change: index the previous snapshot"
-  ansible.builtin.set_fact:
-    _config_prev_hashes: "{{ dict(config_hashes_prev.stdout_lines | map('split', ' ', 1)) }}"
-    config_changed_services: []
-    # Containers started after this moment were (re)created by compose up itself
-    # and must not be restarted again (double warmup).
+# The step is la-compose-apply.sh's `detect`, as in the bundle apply: one line per service,
+# "<service> <sha256-of-config-tree>", over file paths AND content (renames, additions and
+# deletions count), extra_paths (the i18n overlay dirs a service mounts) joining the tree;
+# missing dirs are skipped. Changed = present in the previous snapshot with a different hash;
+# a service without a baseline is NOT restarted (a fresh container already carries the current
+# config), its hash just enters the snapshot. The restart step reads what this one found.
+# The epoch: containers started after it were (re)created by compose up itself and must not be
+# restarted again (double warmup).
+- name: "Config-change: hash the config trees and compare with the last deploy"
+  ansible.builtin.command:
+    argv: "{{ la_compose_apply_cmd + ['detect'] + la_compose_apply_args
+              + ['--watch', '-', '--epoch', config_preup_epoch | string] }}"
+    stdin: |
+      {% for e in config_watch %}
+      {{ e.service }} {{ e.path }} {{ e.extra_paths | default([]) | join(' ') }}
+      {% endfor %}
+  vars:
     config_preup_epoch: "{{ ansible_date_time.epoch | default(lookup('pipe', 'date +%s')) }}"
-  tags: [docker-compose, deploy, config-restart]
-
-- name: "Config-change: compute services whose config changed since last deploy"
-  ansible.builtin.set_fact:
-    config_changed_services: "{{ config_changed_services + [item.split(' ', 1) | first] }}"
-  loop: "{{ config_hashes_now.stdout_lines }}"
-  loop_control:
-    label: "{{ item.split(' ', 1) | first }}"
-  when:
-    - (item.split(' ', 1) | first) in _config_prev_hashes
-    - _config_prev_hashes[item.split(' ', 1) | first] != (item.split(' ', 1) | last)
+  register: config_detect
+  become: true
+  changed_when: false
   tags: [docker-compose, deploy, config-restart]
 
 - name: "Config-change: report"
   ansible.builtin.debug:
-    msg: >-
-      {{ 'Config changed for: ' ~ (config_changed_services | join(', ')) ~ ' — will restart after compose up.'
-         if config_changed_services | length > 0
-         else 'No bind-mounted config changes detected.' }}
+    msg: "{{ config_detect.stdout }}"
   tags: [docker-compose, deploy, config-restart]

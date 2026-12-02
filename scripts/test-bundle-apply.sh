@@ -69,7 +69,7 @@ cat >"$tmp/exp/h1/wait-for-health.sh" <<EOF
 #!/bin/sh
 echo "health \$* rounds=\$CONVERGE_ROUNDS" >>"$tmp/docker-calls"
 EOF
-cp roles/la-compose/files/recreate-drifted-services.sh "$tmp/exp/h1/"
+cp roles/la-compose/files/recreate-drifted-services.sh roles/la-compose/files/la-compose-apply.sh "$tmp/exp/h1/"
 chmod +x "$tmp/bin/"*
 export PATH="$tmp/bin:$PATH"
 

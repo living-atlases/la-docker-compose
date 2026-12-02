@@ -2,7 +2,8 @@
 # Bundle render only (la_compose_render_only, playbooks/bundle-render.yml): write what
 # scripts/bundle/host-apply.sh needs to apply this host's bundle the way the Ansible deploy
 # does: the same config watch list (so both paths keep one .config-hashes), the recreate
-# policy, the pull policy and the health gate knobs. It travels inside the bundle.
+# policy, the pull policy and the health gate knobs. It travels inside the bundle; host-apply.sh
+# maps it onto the flags of la-compose-apply.sh, as the role maps its variables (#44).
 - name: "Bundle: the config watch list"
   ansible.builtin.include_tasks: config-watch.yml
 
@@ -24,6 +25,10 @@
         'recreate_drifted_running': docker_recreate_drifted | bool,
         'recreate_services': docker_recreate_services_list,
         'allow_service_removal': allow_service_removal | default(false) | bool,
+        'docker_desktop_workaround': docker_desktop_workaround | default(false) | bool,
+        'config_change_restart': config_change_restart | default(true) | bool,
+        'branding_rebuild': branding_rebuild | default(false) | bool,
+        'verbose_health_check': verbose_health_check | default(false) | bool,
         'pull': docker_registry | default('') != '',
         'pull_policy': la_compose_pull_policy | default('missing'),
         'branding_bake_targets': branding_bake_targets | default([]),

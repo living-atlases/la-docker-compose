@@ -2,7 +2,7 @@
 # roles/la-compose/tasks/build-images.yml: pinned image tags are pulled only when missing,
 # mutable ones (:latest, untagged) every time. `docker compose pull` re-resolved ~40
 # manifests per host on every run (4.4 min of each #430/#431 playbook, all cached).
-# Runs the real pull tasks against a shimmed `docker` that serves a compose config and
+# Runs the real pull task (la-compose-apply.sh's pull step, #44) against a shimmed `docker` that serves a compose config and
 # records the pull commands:
 #   1. default: `pull --policy missing`, then `pull --policy always` for exactly the
 #      mutable services (not pinned tags, digests, or build-only services);
@@ -55,9 +55,7 @@ chmod +x "$tmp/bin/docker"
 "$PY" - "$SRC" "$tmp/tasks.yml" <<'PY'
 import sys, yaml
 src, out = sys.argv[1:3]
-want = {"List the services whose image tag is mutable", "Split the services by image tag",
-        "Name the pullable services",
-        "Pull Docker images", "Pull the images with a mutable tag"}
+want = {"Pull Docker images"}
 tasks = [t for t in yaml.safe_load(open(src)) if t.get("name") in want]
 if len(tasks) != len(want):
     sys.exit("missing pull tasks in " + src)
@@ -75,14 +73,16 @@ run() {
   : >"$tmp/calls"
   PATH="$tmp/bin:$PATH" ANSIBLE_LOCALHOST_WARNING=false "$ANSIBLE_PLAYBOOK" -i localhost, -e "$PYARG" \
     "$tmp/play.yml" -e ansible_become=false -e docker_registry=docker.io \
-    -e "docker_compose_data_dir=$tmp" "$@" >"$tmp/run.log" 2>&1 ||
+    -e "docker_compose_data_dir=$tmp" \
+    -e '{"la_compose_apply_cmd": ["bash", "'"$PWD"'/roles/la-compose/files/la-compose-apply.sh"]}' \
+    -e '{"la_compose_apply_args": ["--compose-dir", "'"$tmp"'", "--state-dir", "'"$tmp"'/state"]}' "$@" >"$tmp/run.log" 2>&1 ||
     { cat "$tmp/run.log" >&2; fail "playbook failed"; }
 }
 
 run
 all="pinned latest untagged port-untagged port-pinned digest certs"
-expected="compose pull --policy missing $all
-compose pull --policy always latest untagged port-untagged certs"
+expected="compose pull --quiet --policy missing $all
+compose pull --quiet --policy always latest untagged port-untagged certs"
 [ "$(cat "$tmp/calls")" = "$expected" ] ||
   fail "default: expected
 $expected
@@ -91,7 +91,7 @@ $(cat "$tmp/calls")"
 pass "pinned tags and digests are pulled only when missing; :latest and untagged images always; pull_policy: never never"
 
 run -e la_compose_pull_policy=always
-[ "$(cat "$tmp/calls")" = "compose pull --policy always $all" ] ||
+[ "$(cat "$tmp/calls")" = "compose pull --quiet --policy always $all" ] ||
   fail "la_compose_pull_policy=always: got $(tr '\n' ';' <"$tmp/calls")"
 pass "la_compose_pull_policy=always pulls everything pullable, once, and no branding image"
 echo "All checks passed."

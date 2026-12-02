@@ -6,13 +6,12 @@
 # and fails the deploy, and so does a name no host of the portal has. The drift left
 # behind is printed with the exact way to apply it. Not with docker_force_recreate
 # (everything was just recreated). Tested without hosts: scripts/test-recreate-drifted-role.sh.
+# The step is la-compose-apply.sh's `recreate` (recreate-drifted-services.sh), as in the bundle apply.
 - name: "Post-up: recreate containers whose definition changed"
-  ansible.builtin.script: >-
-    recreate-drifted-services.sh{{ ' --running' if docker_recreate_drifted | default(false) | bool else '' }}{{
-    (' --only ' ~ (docker_recreate_services_list | join(',') | quote)) if docker_recreate_services_list else '' }}
-  args:
-    chdir: "{{ docker_compose_data_dir }}"
-    executable: /bin/bash
+  ansible.builtin.command:
+    argv: "{{ la_compose_apply_cmd + ['recreate'] + la_compose_apply_args
+              + (['--running'] if docker_recreate_drifted | default(false) | bool else [])
+              + (['--only', docker_recreate_services_list | join(',')] if docker_recreate_services_list else []) }}"
   become: true
   register: drift_recreate
   changed_when: "'recreated 0' not in drift_recreate.stdout"

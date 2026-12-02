@@ -13,29 +13,6 @@
       - "    - Services: {{ services_enabled | join(', ') }}"
       - "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 
-- name: Check docker buildx availability
-  ansible.builtin.command: docker buildx version
-  register: buildx_check
-  failed_when: false
-  changed_when: false
-  when:
-    - not (la_compose_render_only | default(false) | bool)
-    - "'branding' in services_enabled"
-
-- name: Fail if docker buildx not available
-  ansible.builtin.fail:
-    msg: |
-      docker buildx is required to build branding images but is not available.
-      docker buildx was added in Docker 19.03 and is installed by default on most systems.
-      
-      To enable buildx on your system:
-      - Update Docker to 19.03 or later
-      - On Linux, you may need to install docker-buildx plugin: https://github.com/docker/buildx
-  when:
-    - not (la_compose_render_only | default(false) | bool)
-    - "'branding' in services_enabled"
-    - buildx_check.rc != 0
-
 - name: Generate docker-bake.hcl for branding
   ansible.builtin.template:
     src: docker-bake.hcl.j2
@@ -70,148 +47,53 @@
     - branding
     - docker-compose
 
-- name: Check whether the branding images are already built
-  ansible.builtin.command:
-    argv: "{{ ['docker', 'image', 'inspect'] + branding_images }}"
-  register: branding_images_present
-  failed_when: false
-  changed_when: false
-  become: true
-  when:
-    - not (la_compose_render_only | default(false) | bool)
-    - "'branding' in services_enabled or (branding_render_list | default([]) | length > 0)"
-    - branding_images | default([]) | length > 0
-    - not (branding_rebuild | default(false) | bool)
-  tags:
-    - branding
-    - docker-compose
-
+# The step is la-compose-apply.sh's `branding`, as in the bundle apply: no bake when every image
+# is there, a bake otherwise (or with branding_rebuild). It checks for docker buildx first.
 # BuildKit's cache DB lives in docker's data-root (/var/lib/docker/buildkit), but with the
 # containerd snapshotter the layers it points at live in /var/lib/containerd. Anything that empties
 # the image store without clearing that DB — moving /var/lib/containerd to its own volume, as the
 # gbif-es prod-2026 hosts did on 2026-08-13 — leaves records referencing snapshots that are gone,
 # and every build then dies on "parent snapshot <sha> does not exist: not found". The cache is
-# disposable, so drop it and build again rather than failing the host out of the play.
-- block:
-    - name: Build site-specific branding using docker buildx bake
-      ansible.builtin.command: docker buildx bake -f docker-bake.hcl {{ branding_bake_targets | join(" ") }}
-      args:
-        chdir: "{{ docker_compose_data_dir }}"
-      register: build_branding
-      changed_when: true
-  rescue:
-    - name: Discard the build cache after a failed branding build
-      ansible.builtin.command: docker buildx prune -af
-      changed_when: true
-
-    - name: Rebuild site-specific branding with an empty build cache
-      ansible.builtin.command: docker buildx bake -f docker-bake.hcl {{ branding_bake_targets | join(" ") }}
-      args:
-        chdir: "{{ docker_compose_data_dir }}"
-      register: build_branding
-      changed_when: true
-  # Bundle render: docker-bake.hcl and the targets above are rendered; the build is the apply
-  # side's (scripts/bundle/host-apply.sh runs the same bake, with the same prune-and-retry and
-  # the same skip when the images are there).
+# disposable, so the step drops it and bakes once more rather than failing the host out of the play.
+# Bundle render: docker-bake.hcl and the targets above are rendered; the bake is the apply side's.
+- name: Bake the site-specific branding images
+  ansible.builtin.command:
+    argv: "{{ la_compose_apply_cmd + ['branding'] + la_compose_apply_args
+              + ['--targets', branding_bake_targets | default([]) | join(' '),
+                 '--images', branding_images | default([]) | join(' ')]
+              + (['--rebuild'] if branding_rebuild | default(false) | bool else []) }}"
+  become: true
+  register: build_branding
+  changed_when: "'baking branding' in build_branding.stdout"
   when:
     - not (la_compose_render_only | default(false) | bool)
     - "'branding' in services_enabled or (branding_render_list | default([]) | length > 0)"
-    - (branding_images_present.rc | default(1)) != 0
 
 # A pinned tag (x:1.2.3, x@sha256:...) names the same image forever, so it is pulled only when
 # it is missing: `docker compose pull` re-resolved ~40 manifests per host on every run, 4.4 min
 # of each #430/#431 playbook with everything already cached. Mutable tags (:latest, or no tag)
 # are still pulled every time, so a redeploy picks up their new builds.
 # la_compose_pull_policy=always restores the old behaviour for pinned tags too.
-- name: List the services whose image tag is mutable
-  ansible.builtin.command: docker compose config --format json
-  args:
-    chdir: "{{ docker_compose_data_dir }}"
-  become: true
-  register: compose_config_for_pull
-  changed_when: false
-  when:
-    - not (la_compose_render_only | default(false) | bool)
-    - docker_registry | default('') != ''
-  tags:
-    - build
-    - docker-compose
-
-# --policy on the command line overrides each service's pull_policy, so `pull --policy always`
-# with no service list also pulls the locally built images (branding-builder*, pull_policy:
-# never) and fails with "pull access denied" (#491). Only services that may be pulled are named.
-- name: Split the services by image tag
-  ansible.builtin.set_fact:
-    compose_pullable_services: >-
-      {{ (compose_config_for_pull.stdout | from_json).services | dict2items
-         | selectattr('value.image', 'defined')
-         | rejectattr('value.pull_policy', 'defined') | list
-         + ((compose_config_for_pull.stdout | from_json).services | dict2items
-         | selectattr('value.image', 'defined')
-         | selectattr('value.pull_policy', 'defined')
-         | rejectattr('value.pull_policy', 'in', ['never', 'build']) | list) }}
-  when:
-    - not (la_compose_render_only | default(false) | bool)
-    - docker_registry | default('') != ''
-  tags:
-    - build
-    - docker-compose
-
-- name: Name the pullable services
-  ansible.builtin.set_fact:
-    compose_mutable_tag_services: >-
-      {{ compose_pullable_services
-         | selectattr('value.image', 'search', '(:latest$)|(^[^:@]*$)|(/[^/:@]*$)')
-         | map(attribute='key') | list }}
-    compose_pullable_services: "{{ compose_pullable_services | map(attribute='key') | list }}"
-  when:
-    - not (la_compose_render_only | default(false) | bool)
-    - docker_registry | default('') != ''
-  tags:
-    - build
-    - docker-compose
-
+# --policy on the command line overrides each service's pull_policy, so only the services that
+# may be pulled are named: the locally built images (branding-builder*, pull_policy: never)
+# would fail with "pull access denied" (#491).
 # Docker Hub fails transiently on its own token endpoint and `docker compose pull` aborts every
 # in-flight layer with it (2026-08-05, build #331: "auth.docker.io/token: 500 Internal Server
 # Error" while pulling db-backup). Unretried, that single 500 fails the task, drops the host out
 # of the play and leaves it with NO containers at all — which is what emptied
-# gbif-es-docker-cluster-2023-1 and turned every one of its vhosts red in Gatus.
+# gbif-es-docker-cluster-2023-1 and turned every one of its vhosts red in Gatus. The step
+# retries 3 times, 30 s apart.
+# The step is la-compose-apply.sh's `pull`, as in the bundle apply.
 - name: Pull Docker images
   ansible.builtin.command:
-    argv: "{{ ['docker', 'compose', 'pull', '--policy', la_compose_pull_policy | default('missing')] + compose_pullable_services }}"
-  args:
-    chdir: "{{ docker_compose_data_dir }}"
+    argv: "{{ la_compose_apply_cmd + ['pull'] + la_compose_apply_args
+              + ['--policy', la_compose_pull_policy | default('missing')] }}"
   become: true
   register: compose_pull
-  until: compose_pull.rc == 0
-  retries: 3
-  delay: 30
   changed_when: true
   when:
     - not (la_compose_render_only | default(false) | bool)
     - docker_registry | default('') != ''
-    # With no service named, compose would pull every service, pull_policy: never included.
-    - compose_pullable_services | default([]) | length > 0
-  tags:
-    - build
-    - docker-compose
-
-- name: Pull the images with a mutable tag
-  ansible.builtin.command:
-    argv: "{{ ['docker', 'compose', 'pull', '--policy', 'always'] + compose_mutable_tag_services }}"
-  args:
-    chdir: "{{ docker_compose_data_dir }}"
-  become: true
-  register: compose_pull_mutable
-  until: compose_pull_mutable.rc == 0
-  retries: 3
-  delay: 30
-  changed_when: true
-  when:
-    - not (la_compose_render_only | default(false) | bool)
-    - docker_registry | default('') != ''
-    - la_compose_pull_policy | default('missing') != 'always'
-    - compose_mutable_tag_services | default([]) | length > 0
   tags:
     - build
     - docker-compose

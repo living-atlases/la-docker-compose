@@ -6,8 +6,8 @@
 #      mounts read-only exactly the <app> dirs it reads and the inventory fills;
 #   2. under Ansible, with the list as an .ini gives it (a string), the partial resolves its
 #      {% with %} service and the role defaults;
-#   3. the config hash (config-restart-detect.yml and scripts/bundle/host-apply.sh, which must
-#      agree): a service without overlay hashes as before; one with it, including a hub
+#   3. the config hash (la-compose-apply.sh's detect step, fed by config-restart-detect.yml and by
+#      scripts/bundle/host-apply.sh from the bundle meta, which must agree): a service without overlay hashes as before; one with it, including a hub
 #      instance, changes when its overlay file changes, and the others do not.
 # ~20s, no Docker, no root.
 set -u
@@ -94,14 +94,18 @@ cat > "$T/play.yml" <<YML
   tasks:
     - ansible.builtin.include_role:
         name: la-compose
+        tasks_from: apply-tools.yml
+    - ansible.builtin.include_role:
+        name: la-compose
         tasks_from: config-restart-detect.yml
         public: true
     - ansible.builtin.template:
         src: $T/tpl/wrap.yml.j2
         dest: $T/wrap.yml
     - ansible.builtin.copy:
+        src: "{{ la_compose_apply_dir }}/state/config-hashes.now"
+        remote_src: true
         dest: $T/role-hashes
-        content: "{{ config_hashes_now.stdout }}\n"
     - ansible.builtin.copy:
         dest: $T/meta.json
         content: >-
@@ -114,10 +118,12 @@ run() { ANSIBLE_ROLES_PATH="$ROLES" ANSIBLE_LOCALHOST_WARNING=false ANSIBLE_NOCO
        "use_records": true, "use_species": false, "use_regions": false, "biocache_hub": "ala-hub-testhub"}]}' \
   -e 'ansible_python_interpreter={{ ansible_playbook_python }}' "$T/play.yml" >"$T/run.log" 2>&1 ||
   { cat "$T/run.log" >&2; bad "ansible run failed"; }; }
-# host-apply.sh's own hashes(), with its meta() reading the config_watch the role computed.
+# host-apply.sh's own watch_lines(), with its meta() reading the config_watch the role computed,
+# into the same detect step.
 bundle_hashes() { bash -c "set -euo pipefail; meta() { [ \"\$1\" = config_watch ] && cat '$T/meta.json'; }
-$(sed -n '/^hashes() {/,/^}/p' scripts/bundle/host-apply.sh)
-hashes"; }
+$(sed -n '/^watch_lines() {/,/^}/p' scripts/bundle/host-apply.sh)
+watch_lines" | bash roles/la-compose/files/la-compose-apply.sh detect --compose-dir "$D/docker-compose" \
+    --state-dir "$T/bundle-state" --watch - >/dev/null && cat "$T/bundle-state/config-hashes.now"; }
 old_hash() { find "$1" -type f -print0 | sort -z | xargs -0 -r sha256sum | sha256sum | awk '{print $1}'; }
 
 run
@@ -125,7 +131,7 @@ grep -q -- "- $D/i18n-custom/biocache-hubs:/var/opt/atlas/i18n/biocache-hubs:ro"
   ! grep -q downloads-plugin "$T/wrap.yml" &&
   ok "under Ansible, from an .ini string, the partial mounts the filled <app> dir of its service" ||
   bad "Ansible render: $(cat "$T/wrap.yml")"
-bundle_hashes > "$T/bundle-hashes" 2>"$T/bundle.err" || { cat "$T/bundle.err" >&2; bad "host-apply hashes() failed"; }
+bundle_hashes > "$T/bundle-hashes" 2>"$T/bundle.err" || { cat "$T/bundle.err" >&2; bad "host-apply watch_lines() + detect failed"; }
 cmp -s "$T/role-hashes" "$T/bundle-hashes" && [ "$(wc -l < "$T/role-hashes")" = 3 ] &&
   ok "the role and the bundle applier hash the same" || bad "hashes differ: $(diff "$T/role-hashes" "$T/bundle-hashes")"
 grep -qx "collectory $(old_hash "$D/collectory/config")" "$T/role-hashes" &&

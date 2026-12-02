@@ -237,7 +237,7 @@ e=$tmp/render/export/h2.docker_compose
 [ -f "$e/bundle.tgz" ] && [ "$(stat -c %a "$e/bundle.tgz")" = 600 ] || fail "export: no 0600 bundle for the inventory host"
 [ "$(stat -c %a "$tmp/render/export")" = 700 ] || fail "export: the export dir is not root-only"
 grep -q "vm-2:/var/cache/la-bundle/bundle.tgz" "$e/bundle.tgz" || fail "export: the bundle came from the wrong container"
-[ -f "$e/excluded.txt" ] && [ -f "$e/recreate-drifted-services.sh" ] && [ -f "$e/wait-for-health.sh" ] ||
+[ -f "$e/excluded.txt" ] && [ -f "$e/recreate-drifted-services.sh" ] && [ -f "$e/la-compose-apply.sh" ] && [ -f "$e/wait-for-health.sh" ] ||
   fail "export: excluded.txt or the helper scripts are missing"
 [ "$(cat "$e/host-state/crontab-root")" = "$(printf '#Ansible: purge\n0 1 * * * purge')" ] ||
   fail "export: the crontab allowlist is wrong: $(cat "$e/host-state/crontab-root")"
