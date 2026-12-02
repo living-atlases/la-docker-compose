@@ -75,7 +75,8 @@ A new `scripts/test-*.sh` runs in CI by being there: `scripts/run-tests.sh` find
 |---|---|
 | `roles/la-compose/**`, `molecule/**` | `python3 scripts/check-jinja-syntax.py`, `bash scripts/test-compose-includes.sh`, `molecule test -s unit`, `molecule test -s multihub` |
 | Any Ansible YAML | `ansible-lint` (FQCN names are enforced) |
-| `Jenkinsfile` | `bash scripts/check-jenkinsfile.sh` |
+| `Jenkinsfile` | `bash scripts/check-jenkinsfile.sh` and `bash scripts/test-jenkinsfile-inline-shell.sh` (a stage carries at most 5 lines of shell: the rest goes in a `scripts/ci/*.sh` with a `scripts/test-ci-*.sh`) |
+| `scripts/ci/**` | `bash scripts/run-tests.sh 'ci-*'` |
 | A `scripts/foo.sh` with a `scripts/test-foo.sh` next to it | that test |
 | Anything, before a PR | `bash scripts/ci-fast-lane.sh --no-submodule` (what the fast CI lane runs: Jinja parse, molecule `unit` and `multihub`, every `scripts/test-*.sh` but the docker-tagged ones; `--docker` adds them), or just `bash scripts/run-tests.sh --venv .venv-molecule` (every `scripts/test-*.sh`, ~5 min; `--no-docker` to skip the ones that need a daemon) |
 | Rendered config (templates, vars) | `scripts/validate-config-gen.sh` (slow: it renders the whole stack) |
@@ -86,7 +87,7 @@ A new `scripts/test-*.sh` runs in CI by being there: `scripts/run-tests.sh` find
 
 - One topic per PR, with a description that says what was broken, why, and how you proved the fix.
 - Commit messages explain the *why*. The diff already shows the *what*.
-- Every push runs the fast lane ([`Jenkinsfile.fast`](Jenkinsfile.fast), no hosts, no docker tests, ~6 min). A new check belongs in `scripts/ci-fast-lane.sh` when it needs no deployed host; `scripts/test-ci-fast-lane.sh` fails if the full `Jenkinsfile` runs a molecule scenario the fast lane does not.
+- Every push runs the fast lane ([`Jenkinsfile.fast`](Jenkinsfile.fast), no hosts, no docker tests, ~6 min). A new check belongs in `scripts/ci-fast-lane.sh` when it needs no deployed host; The full `Jenkinsfile` runs the same script with `--docker` in its 'Unit tests' stage, and `scripts/test-ci-fast-lane.sh` fails if that stage does anything else.
 - CI deploys the full stack to a test cluster. Maintainers trigger it, so a PR from a fork will not run it by itself.
 
 ## License

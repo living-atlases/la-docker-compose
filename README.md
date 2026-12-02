@@ -966,10 +966,18 @@ Two pipelines:
 - The [`Jenkinsfile`](Jenkinsfile), the source of truth for testing and
   deployment in real testing VMs (wipes and redeploys three hosts, ~3.5 h).
 
+The Jenkinsfile holds the order of the stages and when each runs, not their
+shell: each stage calls a script under [`scripts/ci/`](scripts/ci/), which runs
+outside Jenkins and has a `scripts/test-ci-*.sh` in the fast lane. Scripts that
+act on a host are sent there by `scripts/ci/on-host.sh`.
+`scripts/test-jenkinsfile-inline-shell.sh` fails when a stage grows past 5 lines
+of inline shell again.
+
 The full job's key stages are:
 
-1. **Unit tests** — `molecule test -s unit` and `multihub`, then every
-   `scripts/test-*.sh` through `scripts/run-tests.sh`.
+1. **Unit tests** — the fast lane's own script with `--docker`: Jinja parse,
+   molecule `unit` and `multihub`, then every `scripts/test-*.sh` through
+   `scripts/run-tests.sh`.
 2. **Regenerate inventories** — `yo living-atlas --replay-dont-ask --force`
    (with a fresh `generator-living-atlas` version) produces `lademo-inventory.ini`.
 3. **Run playbooks** — `site.yml` / `config-gen.yml` via `ansiblew` against the

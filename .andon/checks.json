@@ -553,6 +553,14 @@
         "scripts/test-jenkinsfile-inline-shell.sh"
       ],
       "run": "bash scripts/test-jenkinsfile-inline-shell.sh && bash scripts/check-jenkinsfile.sh"
+    },
+    {
+      "match": [
+        "scripts/ci/*.sh",
+        "scripts/ci/*.py",
+        "scripts/test-ci-*.sh"
+      ],
+      "run": "bash scripts/run-tests.sh 'ci-*' jenkinsfile-inline-shell"
     }
   ],
   "ignore": [
