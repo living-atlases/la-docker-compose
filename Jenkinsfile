@@ -800,113 +800,18 @@ pipeline {
                     assertDisposableHosts(env.TARGET_HOSTS, env.CLEAN_HOSTS_ALLOW_REGEX)
                     def hosts = env.TARGET_HOSTS.trim().split(/\s+/)
                     
-                    // Pre-scan SSH keys for remote hosts
+                    // Forget and rescan the ssh host keys: the CI hosts get reinstalled.
                     for (h in hosts) {
-                        if (h != 'localhost' && h != '127.0.0.1') {
-                            sh("""
-                                set +e
-                                ssh-keygen -f "\$HOME/.ssh/known_hosts" -R "${h}" >/dev/null 2>&1
-                                ip=\$(ssh -G "${h}" | awk '/^hostname /{print \$2; exit}')
-                                if [ -n "\$ip" ]; then
-                                    ssh-keygen -f "\$HOME/.ssh/known_hosts" -R "\$ip" >/dev/null 2>&1
-                                    ssh-keyscan -H "\$ip" >> "\$HOME/.ssh/known_hosts" 2>/dev/null
-                                fi
-                                ssh-keyscan -H "${h}" >> "\$HOME/.ssh/known_hosts" 2>/dev/null
-                                set -e
-                            """.stripIndent())
-                        }
+                        sh "bash scripts/ci/refresh-known-host.sh '${h}'"
                     }
 
+                    // scripts/ci/host-clean.sh: containers, the external datastore volumes,
+                    // docker prune and /data. It refuses without --yes and on la_env=production.
                     def jobs = [:]
                     for (h in hosts) {
                         def targetHost = h
                         jobs[targetHost] = {
-                            sh("""
-                                set -eu
-                                def_clean_script=\$(cat <<'EOF'
-                                set -eu
-                                echo "==> Cleaning on \$(hostname)"
-                                
-                                # 1. Stop and clean Docker state (keep images for speed)
-                                if command -v docker >/dev/null 2>&1; then
-                                    echo "Cleaning Docker state (preserving images for cache)..."
-                                    
-                                    # Stop all running containers
-                                    if [ -d /data/docker-compose ]; then
-                                        echo "  - Stopping compose containers..."
-                                        sudo find /data/docker-compose -maxdepth 2 -name "docker-compose.yml" -execdir docker compose down -v \\; || true
-                                    fi
-                                    
-                                    # Remove phantom containers in terminal states (prevents accumulation)
-                                    echo "  - Removing exited and created containers..."
-                                    sudo docker ps -aq -f 'status=exited' | xargs -r sudo docker rm -f 2>/dev/null || true
-                                    sudo docker ps -aq -f 'status=created' | xargs -r sudo docker rm -f 2>/dev/null || true
-
-                                    # CLEAN_MACHINE must truly wipe the datastores: `docker compose down -v`
-                                    # does NOT remove external:true volumes, so la_mysql-data / la_mongodb-data /
-                                    # la_ala-i18n-data persisted across "clean" deploys (emmet stayed 0900 since
-                                    # 2026-02, masking schema/init changes). Force-remove them here. Scoped to
-                                    # these small auth/i18n datastores by name; solr/cassandra volumes (other
-                                    # names / hosts) are intentionally NOT wiped to avoid expensive re-index.
-                                    echo "  - Force-removing external datastore volumes (mysql/mongo/i18n)..."
-                                    sudo docker rm -f la_mysql la_mongodb la_ala-i18n 2>/dev/null || true
-                                    sudo docker volume rm -f la_mysql-data la_mongodb-data la_ala-i18n-data 2>/dev/null || true
-
-                                    # Clean BuildKit cache and dangling resources
-                                    echo "  - Pruning BuildKit cache..."
-                                    sudo docker builder prune -af 2>/dev/null || true
-                                    
-                                    echo "  - Pruning dangling images, volumes, and networks..."
-                                    sudo docker system prune -f --volumes 2>/dev/null || true
-                                    
-                                    # Restart Docker to ensure clean state
-                                    echo "  - Restarting Docker daemon..."
-                                    sudo systemctl restart docker containerd 2>/dev/null || true
-                                    sleep 2
-                                fi
-
-                                # 2. Kill unattended-upgrades (safe: CI nodes are being wiped anyway)
-                                echo "  - Stopping unattended-upgrades if running..."
-                                sudo systemctl stop unattended-upgrades 2>/dev/null || true
-                                sudo pkill -9 -x unattended-upgrades 2>/dev/null || true
-                                # Wait for dpkg lock-frontend to be released (max 2 min)
-                                # flock rc=0 means lock acquired (free), rc=1 means locked
-                                i=0
-                                while ! sudo flock --nonblock /var/lib/dpkg/lock-frontend true 2>/dev/null; do
-                                    i=\$((i+1))
-                                    echo "  - dpkg lock held, waiting... (\${i}/24)"
-                                    if [ "\$i" -ge 24 ]; then echo "ERROR: dpkg lock busy for too long"; exit 1; fi
-                                    sleep 5
-                                done
-                                echo "  - dpkg lock free, continuing"
-
-                                # 3. Wipe /data (preserving lost+found and var-lib-containerd for volume caching)
-                                if [ -d /data ]; then
-                                    echo "Cleaning /data directory..."
-                                    sudo find /data -mindepth 1 -maxdepth 1 -not -name lost+found -not -name var-lib-containerd -print -exec rm -rf -- {} + || true
-                                fi
-
-                                 # 4. Clean docker config but keep images and daemon settings for idempotence
-                                 echo "Cleaning Docker config directories..."
-                                 sudo rm -rf /etc/docker/certs.d /etc/docker/*.json /etc/systemd/system/docker.service.d || true
-                                 sudo rm -f /var/run/docker.sock || true
-                                 
-                                 # 5. Recreate Docker socket for API connectivity
-                                 echo "  - Recreating Docker socket..."
-                                 sudo systemctl restart docker.socket 2>/dev/null || true
-                                 sleep 1
-                                 
-                                 # Note: NOT removing /etc/docker/daemon.json or Docker packages
-                                 # This preserves Docker installation for faster playbook runs
-EOF
-                                )
-
-                                if [ "${targetHost}" = "localhost" ] || [ "${targetHost}" = "127.0.0.1" ]; then
-                                    bash -c "\$def_clean_script"
-                                else
-                                    echo "\$def_clean_script" | ssh ${targetHost} bash -s
-                                fi
-                            """.stripIndent())
+                            sh "bash scripts/ci/on-host.sh '${targetHost}' scripts/ci/host-clean.sh --yes"
                         }
                     }
                     parallel jobs
@@ -1325,87 +1230,13 @@ EOF
                     assertDisposableHosts(env.TARGET_HOSTS, env.CLEAN_HOSTS_ALLOW_REGEX)
                     def hosts = env.TARGET_HOSTS.trim().split(/\s+/)
                     
+                    // scripts/ci/host-reset-docker.sh: stop docker, delete /var/lib/docker, start
+                    // it and wait. /data is kept. It refuses without --yes and on la_env=production.
                     def jobs = [:]
                     for (h in hosts) {
                         def targetHost = h
                         jobs[targetHost] = {
-                            sh("""
-                                set -eu
-                                cleanup_script=\$(cat <<'EOF'
-                                set -eu
-                                echo "==> Pre-deploy Docker cleanup on \$(hostname)"
-                                
-                                 echo "==> NUCLEAR Docker cleanup (simulating clean machine)"
-                                 
-                                 if command -v docker >/dev/null 2>&1; then
-                                     # 1. Stop Docker daemon AND socket to prevent auto-restart
-                                     echo "  - Stopping Docker daemon and socket..."
-                                     sudo systemctl stop docker.socket 2>/dev/null || true
-                                     sudo systemctl stop docker
-                                     sleep 2
-                                     
-                                     # 2. NUCLEAR: Remove ALL Docker state (simulates fresh install)
-                                     # This removes containers, images, networks, build cache
-                                     # BUT preserves external volumes at /data/ (mysql, solr, etc)
-                                     echo "  - NUCLEAR: Removing /var/lib/docker/* (preserving external volumes in /data/)"
-                                     sudo rm -rf /var/lib/docker/*
-                                     echo "    ✓ Docker state completely removed"
-                                     
-                                     # 3. Start Docker fresh (will reinitialize from scratch)
-                                     echo "  - Starting Docker daemon from clean state..."
-                                     sudo systemctl start docker
-                                     sleep 5
-                                     
-                                     # 4. Verify Docker is healthy with more retries (it takes longer after nuclear cleanup)
-                                     echo "  - Verifying Docker is ready..."
-                                     retry_count=0
-                                     max_retries=40
-                                     while [ \$retry_count -lt \$max_retries ]; do
-                                         if sudo docker info >/dev/null 2>&1; then
-                                             echo "    ✓ Docker is responding and healthy"
-                                             break
-                                         fi
-                                         retry_count=\$((retry_count + 1))
-                                         if [ \$retry_count -lt \$max_retries ]; then
-                                             echo "    Retry \$retry_count/\$max_retries, waiting for Docker..."
-                                             sleep 3
-                                         fi
-                                     done
-                                     
-                                     if [ \$retry_count -eq \$max_retries ]; then
-                                         echo "ERROR: Docker not responding after nuclear cleanup (waited ~120s)"
-                                         echo "  - one last restart attempt before giving up..."
-                                         sudo systemctl restart docker 2>/dev/null || sudo systemctl start docker 2>/dev/null || true
-                                         sleep 10
-                                         if sudo docker info >/dev/null 2>&1; then
-                                             echo "    ✓ Docker recovered after final restart"
-                                         else
-                                             echo "  - dumping docker daemon state for diagnosis:"
-                                             sudo systemctl status docker --no-pager 2>&1 | tail -n 20 || true
-                                             sudo journalctl -u docker --no-pager -n 40 2>&1 || true
-                                             exit 1
-                                         fi
-                                     fi
-                                     
-                                     # 5. Confirm clean state
-                                     echo "  - Confirming clean Docker state..."
-                                     container_count=\$(sudo docker ps -a -q | wc -l)
-                                     image_count=\$(sudo docker images -q | wc -l)
-                                     echo "    Containers: \$container_count, Images: \$image_count (clean state)"
-                                     
-                                     echo "  ✓ NUCLEAR cleanup complete - Docker reinitialized from scratch"
-                                 else
-                                     echo "  ⚠ Docker not installed, skipping cleanup"
-                                 fi
-EOF
-                                )
-                                
-                                if [ "${targetHost}" = "localhost" ] || [ "${targetHost}" = "127.0.0.1" ]; then
-                                    bash -c "\$cleanup_script"
-                                else
-                                    echo "\$cleanup_script" | ssh ${targetHost} bash -s
-                                fi
-                            """.stripIndent())
+                            sh "bash scripts/ci/on-host.sh '${targetHost}' scripts/ci/host-reset-docker.sh --yes"
                         }
                     }
                     parallel jobs

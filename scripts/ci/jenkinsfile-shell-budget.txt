@@ -7,8 +7,6 @@
 # past the limit: put the shell in a script under scripts/ci/ and give it a test.
   101 def:hotRedeployTest
    69 stage:Regenerate inventories
-   61 stage:Clean machines
-   59 stage:Pre-Deploy Docker Cleanup
    52 stage:E2E Smoke Tests
    47 stage:BIE Taxonomy Import E2E
    30 stage:Species groups baseline
