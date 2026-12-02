@@ -10,6 +10,45 @@ Thanks for helping. This repo deploys a [Living Atlas](https://living-atlases.gb
 
 Comment on an issue before starting a large piece of work, so nobody duplicates it.
 
+## Issues and labels
+
+GitHub issues are the shared task list, for people and for agents. An issue has to make sense
+to someone who wasn't in the conversation that produced it: a new contributor, or an agent
+starting a fresh session.
+
+- The body follows [`.github/ISSUE_TEMPLATE/task.md`](.github/ISSUE_TEMPLATE/task.md): what's
+  wrong or could be better, why it matters, "done when" checkboxes, where to look, and a
+  one-line status. Keep it short; it always shows the current state, so edit it instead of
+  piling up corrections.
+- **"Done when" has to be verifiable from this repo.** A check that fails without the fix, a
+  rendered file, a command and its output. "Build N is green" proves nothing to anyone outside
+  our CI.
+- **No site-specific data**, in the body or in comments: no real hostnames, IPs, inventories or
+  credentials. Name a secret, never paste its value; an edit does not remove it from the issue
+  history.
+- Each work session ends with one comment: what was done, what was checked and how, and what
+  must not be touched. Agent-only detail goes in a collapsed
+  `<details><summary>Agent handover</summary>` block in that comment.
+- Commits reference the issue: `Refs #N` for partial work, `Fixes #N` when it closes it.
+
+### Labels
+
+Few labels, each with one meaning. The kind of work is the native issue type (Task, Bug,
+Feature), not a label.
+
+- **Urgency, exactly one per issue:** `urgent` (drop other work), `this-week`,
+  `when-possible`. A maintainer sets it. An agent may propose a change in a comment, but never
+  sets or raises it.
+- **Area, one or more:** `ci`, `deploy`, `nginx`, `branding`, `hubs`, `monitoring`, `e2e`,
+  `migration`, `performance`, `next-gen`. A new area is added to this list in the same change.
+- **Security:** `security`, plus `severity: critical`, `high` or `medium`. Report what is
+  affected and how to mitigate it; no exploitation steps, and nothing about the state of a
+  particular installation.
+- **State, only while it applies:** `blocked` (waiting on something outside the issue, and the
+  status line says what) and `needs-decision` (waiting for a maintainer's call, assigned to
+  them, with the question in the status line). Remove the label as soon as it stops applying.
+- `good first issue` and `help wanted`, as described above. A maintainer sets them.
+
 ## Ground rules
 
 1. **Every change goes through Ansible.** `/data/docker-compose/` (compose files, `.env`, nginx confs…) is generated. A fix made there by hand is lost on the next `ansiblew` run. Fix the role, task or template in this repo, regenerate, and check that a second run changes nothing. Editing the generated files is fine for finding the root cause, never as the fix.
