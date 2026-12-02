@@ -2,9 +2,9 @@
 # A cold start must not depend on the health gate restarting services whose dependency is
 # known (#21).
 #
-# Build #563 (default 3-host topology, clean machine) needed converge restarts for six
-# services, and every one of them but logger-service was a dependency that was simply not
-# serving yet when the service booted and cached its absence:
+# Build #563 (default 3-host topology, clean machine) needed converge restarts for seven
+# containers, and in every one the cause was a dependency that was not serving yet when the
+# service booted and cached its absence:
 #
 #   biocache-service   "Collection not found: biocache": init-solr created the collection
 #                      AFTER `compose up`, ten minutes after the Solr gate had given up.
@@ -12,8 +12,8 @@
 #   bie-hub(-testhub)  then a g:message / applyLayout NPE on every page: biocache-service
 #                      was down (see above).
 #   data-quality,      HTTP 502 on the OIDC discovery URL at boot, then pac4j's
-#   spatial-hub        "opMetadataResolver is null" forever: CAS, on another host, was
-#                      still booting.
+#   spatial-hub,       "opMetadataResolver is null" forever: CAS was still booting (on
+#   logger-service     another host for the first two, on the same one for logger).
 #
 # `depends_on` cannot reach another host, so each of these waits on a gate: a one-shot curl
 # poll of the URL the service itself fetches, bounded, always exit 0 (as wait-for-branding).
@@ -86,6 +86,7 @@ WANT = [
     ("wait-for-cas", "data-quality-filter-service.yml.j2"),
     ("wait-for-cas", "spatial-hub.yml.j2"),
     ("wait-for-cas", "collectory.yml.j2"),
+    ("wait-for-cas", "logger-service.yml.j2"),
     ("wait-for-biocache-service", "collectory.yml.j2"),
     ("wait-for-biocache-service", "bie-hub.yml.j2"),
 ]
@@ -156,6 +157,8 @@ render_base "data-quality host"            '["dataQuality"]'          '[]' "wait
 render_base "spatial-hub host"             '["spatial"]'              '[]' "wait-for-cas" "wait-for-biocache-service"
 render_base "collectory host without cas"  '["collectory"]'           '[]' "wait-for-cas wait-for-biocache-service" ""
 render_base "collectory host with cas"     '["collectory","cas"]'     '[]' "wait-for-biocache-service" "wait-for-cas"
+render_base "logger host without cas"      '["logger"]'               '[]' "wait-for-cas" "wait-for-biocache-service"
+render_base "logger host with cas"         '["logger","cas"]'         '[]' "" "wait-for-cas"
 render_base "bie-hub host"                 '["ala_bie"]'              '[]' "wait-for-biocache-service" "wait-for-cas"
 render_base "host with only a hub bie-hub" '["alerts"]'               "$HUB_SPECIES" "wait-for-biocache-service" "wait-for-cas"
 render_base "host with none of them"       '["alerts","doi"]'         '[]' "" "wait-for-cas wait-for-biocache-service"

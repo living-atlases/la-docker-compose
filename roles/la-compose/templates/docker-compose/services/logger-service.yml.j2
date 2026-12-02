@@ -28,10 +28,21 @@ services:
     # before la_mysql accepts connections and dies with "Connection refused".
     # Only when mysql is co-located on this host: a remote mysql is not in this
     # compose file, so the gate would abort the up; remote => omit, converge by retry.
-{% if datastore_endpoints.get('mysql', {}).get('colocated', false) %}
     depends_on:
+{% if datastore_endpoints.get('mysql', {}).get('colocated', false) %}
       mysql:
         condition: service_healthy
+{% endif %}
+      # pac4j reads CAS's OIDC discovery document once, at boot (#21). Build #563: logger
+      # booted at 11:30:33, CAS served discovery from 11:31:26, and /admin answered 500
+      # (opMetadataResolver null) until a converge restart 22 minutes later. CAS on this
+      # host: wait for it to be healthy, as collectory does; elsewhere: the URL gate.
+{% if 'cas' in services_enabled %}
+      cas:
+        condition: service_healthy
+{% else %}
+      wait-for-cas:
+        condition: service_completed_successfully
 {% endif %}
     # /service/logger/reasons returns 200 only when the MySQL datasource is up (DB probe). We also
     # hit the OIDC-protected /admin: 302 = pac4j initialised, 500 = OIDC failed to init at boot

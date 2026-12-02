@@ -131,10 +131,10 @@ include:
 {% endif %}
 {% endfor %}
 {# Cold-start gates (#21): a curl poll of a URL the dependants fetch once at boot. Each
-   guard names exactly the services whose templates emit the dependency (collectory only
-   when CAS is not on this host, as in collectory.yml.j2), so no host pays a poll it does
+   guard names exactly the services whose templates emit the dependency (collectory and
+   logger only when CAS is not on this host: there they wait for `cas` itself), so no host pays a poll it does
    not need and none references a gate it does not define. #}
-{% if 'dataQuality' in services_enabled or 'spatial' in services_enabled or ('collectory' in services_enabled and 'cas' not in services_enabled) %}
+{% if 'dataQuality' in services_enabled or 'spatial' in services_enabled or (('collectory' in services_enabled or 'logger' in services_enabled) and 'cas' not in services_enabled) %}
   - ./infrastructure/wait-for-cas.yml
 {% endif %}
 {% if 'collectory' in services_enabled or 'ala_bie' in services_enabled or (hub_instances | default([]) | rejectattr('is_portal') | selectattr('use_species') | list | length) > 0 %}
