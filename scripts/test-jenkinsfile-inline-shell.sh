@@ -7,7 +7,8 @@
 # test. scripts/ci/jenkinsfile-shell.py counts the lines per stage and per helper
 # function, and scripts/ci/jenkinsfile-shell-budget.txt lists the ones still over the
 # limit with what they may carry, as a ratchet. Checks:
-#   1. the counter on fixtures: every `sh` form, heredocs counted, comments not, the
+#   1. the counter on fixtures: every `sh` form, heredocs counted, comments not, commands
+#      joined with ; or && one each (not inside quotes), the
 #      limit, the budget's grow / shrink / stale rules;
 #   2. the real Jenkinsfile is within its budget;
 #   3. Jenkinsfile.fast is within the limit with no budget at all.
@@ -44,6 +45,11 @@ pipeline {
                 sh(script: "echo also single", returnStdout: true)
             }
         }
+        stage('Joined') {
+            steps {
+                sh "a=1; b=2 && echo \"x; y && z\"; python3 -c 'import os; print(1)'"
+            }
+        }
         stage('Long') {
             steps {
                 sh '''
@@ -66,6 +72,8 @@ table="$(python3 "$COUNT" "$T/Jenkinsfile")"
 grep -qE '^ +2 def:helper$' <<<"$table" || bad "sh(returnStatus:, script: \"\"\") in a def not counted as 2: $table"
 grep -qE '^ +2 stage:Short$' <<<"$table" || bad "one-line sh forms not counted as 1 each (comment line skipped): $table"
 grep -qE '^ +7 stage:Long$' <<<"$table" || bad "triple-quoted sh with a heredoc not counted as 7: $table"
+
+grep -qE '^ +4 stage:Joined$' <<<"$table" || bad "commands joined with ; and && not counted one each (quotes and Groovy escapes skipped): $table"
 
 check() { python3 "$COUNT" --check "$1" "$T/Jenkinsfile" >"$T/out" 2>&1; }
 : > "$T/empty"

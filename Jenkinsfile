@@ -325,26 +325,27 @@ def caDistrustCheck() {
 def hotRedeployTest() {
     def hosts = env.TARGET_HOSTS.trim().split(/\s+/)
 
-    // --- Phase A: seed canaries, snapshot containers, start the nginx probe (per host) ---
-    // scripts/ci/host-redeploy-probe.sh only observes; the rules are in redeploy-judge.py.
-    for (h in hosts) {
-        sh "bash scripts/ci/on-host.sh '${h}' scripts/ci/host-redeploy-probe.sh start"
-    }
-
-    // --- Phase B: re-run the playbooks, same invocation as 'Run Playbooks', NO cleaning ---
-    // Same skip list (params + active topology): a different set would legitimately
-    // add/remove services and invalidate the container-stability assertion below.
-    def skipList = []
-    if (params.SKIP_SERVICES?.trim()) { skipList += params.SKIP_SERVICES.tokenize(',') }
-    if (env.TOPOLOGY_SKIP_SERVICES?.trim()) { skipList += env.TOPOLOGY_SKIP_SERVICES.tokenize(',') }
-    skipList = skipList.collect { it.trim() }.findAll { it }.unique()
-    def extraMap = (skipList ? [skip_services: skipList] : [:]) + spatialOverrideVars() + topologyExtraVars()
-    if (spatialOverrideVars()) { echo "Spatial overrides: ${spatialOverrideVars()}" }
-    if (topologyExtraVars()) { echo "Topology overrides: ${topologyExtraVars()}" }
-    // A failed re-run still goes through Phase C, which stops the probes and drops the
-    // canaries; its error is raised after that.
+    // Phases A and B in one try: whatever fails, Phase C still runs on every host, which
+    // stops the probes and drops the canaries; the error is raised after that. A host whose
+    // Phase A never ran reports nothing and fails its verdict.
     def redeployError = null
     try {
+        // --- Phase A: seed canaries, snapshot containers, start the nginx probe (per host) ---
+        // scripts/ci/host-redeploy-probe.sh only observes; the rules are in redeploy-judge.py.
+        for (h in hosts) {
+            sh "bash scripts/ci/on-host.sh '${h}' scripts/ci/host-redeploy-probe.sh start"
+        }
+
+        // --- Phase B: re-run the playbooks, same invocation as 'Run Playbooks', NO cleaning ---
+        // Same skip list (params + active topology): a different set would legitimately
+        // add/remove services and invalidate the container-stability assertion below.
+        def skipList = []
+        if (params.SKIP_SERVICES?.trim()) { skipList += params.SKIP_SERVICES.tokenize(',') }
+        if (env.TOPOLOGY_SKIP_SERVICES?.trim()) { skipList += env.TOPOLOGY_SKIP_SERVICES.tokenize(',') }
+        skipList = skipList.collect { it.trim() }.findAll { it }.unique()
+        def extraMap = (skipList ? [skip_services: skipList] : [:]) + spatialOverrideVars() + topologyExtraVars()
+        if (spatialOverrideVars()) { echo "Spatial overrides: ${spatialOverrideVars()}" }
+        if (topologyExtraVars()) { echo "Topology overrides: ${topologyExtraVars()}" }
         withEnv(["LA_CI_EXTRA_VARS=${extraMap ? groovy.json.JsonOutput.toJson(extraMap) : ''}"]) {
             sh 'bash scripts/ci/run-playbook.sh --playbook playbooks/site.yml --auto-deploy true --hot'
         }
@@ -358,7 +359,7 @@ def hotRedeployTest() {
     def failedHosts = []
     for (h in hosts) {
         def rc = sh(returnStatus: true, script: "bash scripts/ci/on-host.sh '${h}' scripts/ci/host-redeploy-probe.sh finish > 'redeploy-${h}.report' && python3 scripts/ci/redeploy-judge.py 'redeploy-${h}.report' --label '${h}'")
-        if (rc != 0) { failedHosts << h }
+        if (rc != 0) { failedHosts.add(h) }
     }
     archiveArtifacts artifacts: 'redeploy-*.report', allowEmptyArchive: true
     if (redeployError) { throw redeployError }

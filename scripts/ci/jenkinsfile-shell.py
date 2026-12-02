@@ -5,7 +5,8 @@ Shell written inside the Jenkinsfile cannot be run or tested outside a build tha
 hours. The rule is that a stage, or a helper function above `pipeline {}`, holds at most
 a few lines of it and calls a script under scripts/ for the rest. This counts, for every
 `sh` step, the lines of its script string (heredocs included: they are shell too), and
-adds them up per stage or per function. Blank lines and `#` comment lines do not count.
+adds them up per stage or per function. Blank lines and `#` comment lines do not count;
+commands joined on one line with `;` or `&&` (outside quotes) count one each.
 
     jenkinsfile-shell.py Jenkinsfile                   # the table
     jenkinsfile-shell.py --check BUDGET Jenkinsfile    # fail on growth
@@ -60,8 +61,34 @@ def first_script_string(text, i):
     return string_at(text, j)
 
 
+def commands_on(line):
+    """1 + the `;` and `&&` separators outside quotes: three commands joined on one line
+    are three lines' worth of shell, or the limit would only measure line length."""
+    n, q, i = 1, None, 0
+    while i < len(line):
+        ch = line[i]
+        if ch == "\\":
+            i += 2
+            continue
+        if q:
+            if ch == q:
+                q = None
+        elif ch in "'\"":
+            q = ch
+        elif ch == ";" and not line.startswith(";", i + 1):
+            n += 1
+        elif line.startswith("&&", i):
+            n += 1
+            i += 1
+        i += 1
+    return n
+
+
 def shell_lines(script):
-    return sum(1 for ln in script.split("\n") if ln.strip() and not ln.strip().startswith("#"))
+    # The Groovy escapes first, so quotes inside the shell are seen as quotes.
+    script = script.replace('\\"', '"').replace("\\'", "'").replace("\\$", "$")
+    return sum(commands_on(ln.strip()) for ln in script.split("\n")
+               if ln.strip() and not ln.strip().startswith("#"))
 
 
 def count(path):

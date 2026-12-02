@@ -11,7 +11,9 @@
 # deletes everything under /data. The Jenkinsfile only sends it to hosts that match
 # CLEAN_HOSTS_ALLOW_REGEX; this script refuses on its own as well:
 #   - without --yes (so running it by mistake does nothing);
-#   - on a host whose compose dir says la_env=production (.bundle-meta.json).
+#   - on a host whose compose dir says la_env=production (.bundle-meta.json). Only a
+#     host the bundle render reached carries that file: on an Ansible-deployed one this
+#     check sees nothing, and the allow-regex is the guard.
 #
 # Kept on purpose: /data/lost+found, /data/var-lib-containerd (the volume cache), the
 # docker images and the docker packages. /etc/docker/*.json goes, daemon.json included,

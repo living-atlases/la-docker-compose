@@ -61,6 +61,12 @@ grep -q -- '--docker) docker_tests=1' "$LANE" || bad "the fast lane has no --doc
 # 5. The Jinja parse runs in the lane (no other CI step runs it).
 grep -q 'scripts/check-jinja-syntax.py' "$LANE" || bad "the fast lane does not run check-jinja-syntax.py"
 
+# 5b. The other host-free checks the full job runs (#42): the per-host-artifact guard
+#     (runs in 'Prepare environment' after the submodule sync; it needs nothing else) and
+#     the Jenkinsfile parse.
+grep -q 'scripts/check-per-host-artifacts.sh' "$LANE" || bad "the fast lane does not run check-per-host-artifacts.sh"
+grep -q 'scripts/check-jenkinsfile.sh' "$LANE" || bad "the fast lane does not parse the Jenkinsfiles"
+
 # 6. The script parses and prints its help.
 bash -n "$LANE" || bad "ci-fast-lane.sh has a syntax error"
 bash "$LANE" --help | grep -q 'Usage:' || bad "ci-fast-lane.sh --help prints no usage"

@@ -15,7 +15,8 @@
 #   1. ala-install submodule synced to its branch tip (same as 'Unit tests':
 #      several tests read its roles, and a stale one fails every build, #507)
 #   2. molecule venv from ansible-constraints.txt (same ansible as the deploy)
-#   3. Jinja parse of every expression in our Ansible files
+#   3. Jinja parse of every expression in our Ansible files, the per-host-artifact
+#      guard and the parse of both Jenkinsfiles
 #   4. molecule unit and multihub
 #   5. every scripts/test-*.sh through scripts/run-tests.sh, except the ones
 #      tagged `docker` (15 of 108)
@@ -89,6 +90,16 @@ export VENV_MOLECULE="$venv"
 
 step "jinja syntax"
 "$venv/bin/python" scripts/check-jinja-syntax.py
+
+# Host-free checks the full job runs further down (#42): the per-host-artifact guard on
+# the synced ala-install (#317), and both Jenkinsfiles parsing as Groovy (it skips with a
+# warning where no Groovy jar is installed).
+step "per-host artifacts"
+bash scripts/check-per-host-artifacts.sh
+
+step "Jenkinsfile parse"
+bash scripts/check-jenkinsfile.sh Jenkinsfile
+bash scripts/check-jenkinsfile.sh Jenkinsfile.fast
 
 step "molecule unit"
 "$venv/bin/molecule" test -s unit

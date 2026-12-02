@@ -11,7 +11,8 @@
 # Runs ON the host, as a user with sudo, sent by scripts/ci/on-host.sh. DESTRUCTIVE. The
 # Jenkinsfile only sends it to hosts that match CLEAN_HOSTS_ALLOW_REGEX; this script
 # refuses on its own as well: without --yes, and on a host whose compose dir says
-# la_env=production (.bundle-meta.json).
+# la_env=production (.bundle-meta.json; only a host the bundle render reached carries
+# it, so on an Ansible-deployed one the allow-regex is the guard).
 #
 #   LA_CI_DATA_DIR        where the compose dir lives (default /data)
 #   LA_CI_SLEEP           seconds for every pause (default: as before, 2-10; the test sets 0)
