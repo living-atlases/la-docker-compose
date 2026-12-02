@@ -1,0 +1,30 @@
+# Inline-shell budget of the Jenkinsfile (#42), read by scripts/ci/jenkinsfile-shell.py --check
+# and enforced by scripts/test-jenkinsfile-inline-shell.sh.
+#
+# <lines> <context>: the stages and helper functions still carrying more than the limit
+# (5 lines) of shell inside the Jenkinsfile. A ratchet: a count may only go down, and the
+# test fails until this file is lowered with it. A stage that is not listed may not grow
+# past the limit: put the shell in a script under scripts/ci/ and give it a test.
+  101 def:hotRedeployTest
+   69 stage:Regenerate inventories
+   61 stage:Clean machines
+   59 stage:Pre-Deploy Docker Cleanup
+   52 stage:E2E Smoke Tests
+   47 stage:BIE Taxonomy Import E2E
+   30 stage:Species groups baseline
+   26 stage:Prepare environment
+   25 stage:Airflow Ingest E2E
+   21 def:spatialPlaywrightSh
+   19 stage:Install generator deps
+   16 stage:Update dependencies
+   15 stage:Run Playbooks
+   14 stage:Unit tests
+   14 stage:Config URL baseline
+   13 def:bundleSpike
+   12 stage:Validate Deployment
+   10 def:trivyScan
+    9 stage:Decide redeploy
+    8 def:runRender
+    8 def:caDistrustCheck
+    7 def:gatusGate
+    7 def:renderSpike

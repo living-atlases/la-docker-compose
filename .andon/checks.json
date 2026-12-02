@@ -543,10 +543,19 @@
         "roles/la-compose/tasks/check-image-pins.yml"
       ],
       "run": "VENV_MOLECULE=.venv-molecule ANSIBLE_PLAYBOOK=.venv-molecule/bin/ansible-playbook bash scripts/test-image-pins.sh"
+    },
+    {
+      "match": [
+        "Jenkinsfile",
+        "Jenkinsfile.fast",
+        "scripts/ci/jenkinsfile-shell.py",
+        "scripts/ci/jenkinsfile-shell-budget.txt",
+        "scripts/test-jenkinsfile-inline-shell.sh"
+      ],
+      "run": "bash scripts/test-jenkinsfile-inline-shell.sh && bash scripts/check-jenkinsfile.sh"
     }
   ],
   "ignore": [
-    "Jenkinsfile",
     "inventories/testing/**",
     "e2e/**"
   ]
