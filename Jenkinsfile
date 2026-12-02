@@ -279,32 +279,7 @@ def spatialPlaywrightE2e() {
 }
 
 def spatialPlaywrightSh() {
-    sh """
-        set -eu
-        set +x
-        rm -rf spatial-e2e 2>/dev/null || docker run --rm -v "${env.WORKSPACE}:/w" alpine rm -rf /w/spatial-e2e
-        mkdir -p spatial-e2e
-        git clone -q --depth 1 --branch "${params.E2E_SPATIAL_REF}" https://github.com/living-atlases/spatial-hub.git spatial-e2e/src
-        # The hub URL comes from the manifest the deployment writes on the first target host
-        # (fetched here so the stage also runs on its own, against an already-running stack).
-        TH="${env.TARGET_HOSTS.tokenize()[0]}"
-        if [ "\$TH" = "localhost" ] || [ "\$TH" = "127.0.0.1" ]; then cat /data/docker-compose/e2e-targets.json > spatial-e2e/e2e-targets.json
-        else ssh -o BatchMode=yes -o StrictHostKeyChecking=no "\$TH" "cat /data/docker-compose/e2e-targets.json" > spatial-e2e/e2e-targets.json; fi
-        BASE_URL="\$(python3 -c 'import json,sys; t=json.load(open("spatial-e2e/e2e-targets.json")); print(t["services"]["spatial"].rstrip("/"))')"
-        echo "Spatial hub under test: \$BASE_URL"
-        PWFILE="${env.INVENTORY_DIR}/lademo-local-passwords.ini"
-        if [ -f "\$PWFILE" ]; then
-            export E2E_USER="\$(sed -nE 's/^[[:space:]]*cas_first_admin_email[[:space:]]*=[[:space:]]*([^[:space:]]+).*/\\1/p' "\$PWFILE" | head -1)"
-            export E2E_PASSWORD="\$(sed -nE 's/.*random password:[[:space:]]*([^[:space:]]+).*/\\1/p' "\$PWFILE" | head -1)"
-        else
-            echo "WARN: \$PWFILE not found; the login specs will fail"
-        fi
-        # Image tag = the @playwright/test version pinned in the spatial-hub lockfile.
-        docker run --rm --ipc=host -v "${env.WORKSPACE}/spatial-e2e/src/e2e:/e2e" -w /e2e \\
-            -e BASE_URL="\$BASE_URL" -e E2E_REMOTE=1 -e CI=1 -e E2E_USER -e E2E_PASSWORD -e PLAYWRIGHT_JUNIT_OUTPUT_NAME=/e2e/test-results/junit.xml \\
-            mcr.microsoft.com/playwright:v1.64.0-noble \\
-            sh -c 'rc=0; npm ci && npx playwright test --project=api --project=browser --reporter=list,junit || rc=\$?; chown -R \$(stat -c %u:%g /e2e) /e2e; exit \$rc'
-    """
+    sh "bash scripts/ci/spatial-playwright.sh '${params.E2E_SPATIAL_REF}' '${env.TARGET_HOSTS.tokenize()[0]}'"
 }
 
 // Trivy scan stage body, outside pipeline{} like renderSpike(): the declarative block sits
@@ -905,54 +880,9 @@ pipeline {
             steps {
                 script {
                     def hosts = env.TARGET_HOSTS.trim().split(/\s+/)
-                    def targetHost = hosts[0]
-                    def allHosts = hosts.join(' ')
-                    def run = {
-                        // The namematching URL is not guessable: take it from the manifest
-                        // config-gen already emits from the inventory, same as Cypress does.
-                        // The manifest is identical on every host, but the group files only
-                        // exist on the one that RUNS namematching-service -- which is not
-                        // hosts[0] in a multi-host layout, and was not in #383. So look for
-                        // them across the hosts instead of guessing.
-                        sh """
-                            set -eu
-                            if [ "${targetHost}" = "localhost" ] || [ "${targetHost}" = "127.0.0.1" ]; then
-                                cp /data/docker-compose/e2e-targets.json "${WORKSPACE}/e2e-targets.json"
-                            else
-                                ssh -o BatchMode=yes -o StrictHostKeyChecking=no ${targetHost} "cat /data/docker-compose/e2e-targets.json" > "${WORKSPACE}/e2e-targets.json"
-                            fi
-                            GROUPS_SRC=""
-                            for h in ${allHosts}; do
-                                if [ "\$h" = "localhost" ] || [ "\$h" = "127.0.0.1" ]; then
-                                    if [ -f /data/ala-namematching-service/config/groups.json ]; then
-                                        cp /data/ala-namematching-service/config/groups.json "${WORKSPACE}/deployed-groups.json"
-                                        GROUPS_SRC="\$h"; break
-                                    fi
-                                elif ssh -o BatchMode=yes -o StrictHostKeyChecking=no "\$h" \
-                                        "cat /data/ala-namematching-service/config/groups.json" \
-                                        > "${WORKSPACE}/deployed-groups.json" 2>/dev/null \
-                                     && [ -s "${WORKSPACE}/deployed-groups.json" ]; then
-                                    GROUPS_SRC="\$h"; break
-                                fi
-                            done
-                            if [ -z "\$GROUPS_SRC" ]; then
-                                echo "No host carries /data/ala-namematching-service/config/groups.json -- namematching-service is not deployed in this topology."
-                                exit 0
-                            fi
-                            echo "species groups file taken from \$GROUPS_SRC"
-                            cd "${WORKSPACE}"
-                            # Validate the file the deployment ACTUALLY installed, not the
-                            # variant we believe was selected: a wrong species_groups_variant
-                            # is exactly the mistake worth catching. --reference keeps the
-                            # group names pinned to the role's own file, because the
-                            # occurrence facet publishes them as species_group.<Name> i18n
-                            # codes and a rename breaks every translation keyed on them.
-                            E2E_TARGETS="${WORKSPACE}/e2e-targets.json" \
-                                scripts/validate-species-groups.sh \
-                                    --groups "${WORKSPACE}/deployed-groups.json" \
-                                    --reference ala-install/ansible/roles/namematching-service/files/groups.json
-                        """
-                    }
+                    // The group file is looked for on each host: only the one running
+                    // namematching-service has it, and that is not hosts[0] (#383).
+                    def run = { sh "bash scripts/ci/species-groups-baseline.sh ${hosts.join(' ')}" }
                     if (params.E2E_BLOCKING) {
                         run()
                     } else {
@@ -1041,50 +971,17 @@ pipeline {
                     // stage UNSTABLE with the build still SUCCESS when E2E_BLOCKING is false,
                     // and a real build failure when it is true. Same policy either way — the
                     // difference is now visible instead of swallowed.
-                    def mode = '--blocking'
                     def run = {
                         def ran = false
                         for (h in hosts) {
                             def targetHost = h
                             // Only the host actually running la_airflow does the ingest; skip the rest.
-                            def hasAirflow = sh(returnStatus: true, script: """
-                                ssh -o BatchMode=yes -o StrictHostKeyChecking=no ${targetHost} \
-                                  "docker inspect -f '{{.State.Running}}' la_airflow 2>/dev/null | grep -q true"
-                            """) == 0
-                            if (!hasAirflow) { echo "No la_airflow on ${targetHost}; skipping."; continue }
+                            if (sh(returnStatus: true, script: "bash scripts/ci/on-host.sh '${targetHost}' scripts/ci/host-running.sh la_airflow") != 0) {
+                                echo "No la_airflow on ${targetHost}; skipping."; continue
+                            }
                             ran = true
                             echo "Airflow ingest e2e on ${targetHost}..."
-                            // e2e-airflow-lib.sh carries the shared plumbing the harness
-                            // sources; without it the script dies before doing anything.
-                            def medium = params.INGEST_MEDIUM_DATASET
-                            sh """
-                                set -eu
-                                ssh -o BatchMode=yes -o StrictHostKeyChecking=no ${targetHost} "mkdir -p /tmp/ingest-e2e"
-                                scp -o BatchMode=yes -o StrictHostKeyChecking=no \
-                                    "${WORKSPACE}/scripts/e2e-airflow-ingest.sh" \
-                                    "${WORKSPACE}/scripts/e2e-airflow-lib.sh" \
-                                    "${WORKSPACE}/scripts/fetch-medium-dwca.sh" ${targetHost}:/tmp/ingest-e2e/
-                                scp -o BatchMode=yes -o StrictHostKeyChecking=no -r "${WORKSPACE}/e2e/fixtures/dr-test" ${targetHost}:/tmp/ingest-e2e/
-                                ssh -o BatchMode=yes -o StrictHostKeyChecking=no ${targetHost} '
-                                    set -eu
-                                    ZIP=""
-                                    if [ "${medium}" = "true" ]; then
-                                      # Never let a publisher outage red the build: fall back to the
-                                      # committed fixture, loudly, rather than failing the ingest.
-                                      # stdout is the path; stderr stays on the console as diagnostics.
-                                      ZIP=\$(bash /tmp/ingest-e2e/fetch-medium-dwca.sh) || ZIP=""
-                                      case "\$ZIP" in /*) : ;; *) echo "medium dataset unavailable, falling back to the 8-record fixture"; ZIP="" ;; esac
-                                    fi
-                                    if [ -n "\$ZIP" ]; then
-                                      DR_UID=dr-medium DR_NAME="LA E2E Medium Dataset" DWCA_ZIP="\$ZIP" \
-                                        EXPECTED_MIN=500 FIXTURE_DIR=/tmp/ingest-e2e/dr-test TIMEOUT=1800 \
-                                        bash /tmp/ingest-e2e/e2e-airflow-ingest.sh ${mode}
-                                    else
-                                      FIXTURE_DIR=/tmp/ingest-e2e/dr-test TIMEOUT=1800 \
-                                        bash /tmp/ingest-e2e/e2e-airflow-ingest.sh ${mode}
-                                    fi
-                                '
-                            """
+                            sh "bash scripts/ci/airflow-ingest.sh '${targetHost}' ${params.INGEST_MEDIUM_DATASET}"
                         }
                         if (!ran) { echo "la_airflow not found on any target host — nothing ingested." }
                     }
@@ -1155,84 +1052,14 @@ pipeline {
                         for (h in hosts) {
                             def targetHost = h
                             // Only the host running la_bie-index imports; the rest have nothing to do.
-                            def hasBie = sh(returnStatus: true, script: """
-                                ssh -o BatchMode=yes -o StrictHostKeyChecking=no ${targetHost} \
-                                  "docker inspect -f '{{.State.Running}}' la_bie-index 2>/dev/null | grep -q true"
-                            """) == 0
-                            if (!hasBie) { echo "No la_bie-index on ${targetHost}; skipping."; continue }
+                            if (sh(returnStatus: true, script: "bash scripts/ci/on-host.sh '${targetHost}' scripts/ci/host-running.sh la_bie-index") != 0) {
+                                echo "No la_bie-index on ${targetHost}; skipping."; continue
+                            }
                             ran = true
                             echo "bie taxonomy import e2e on ${targetHost}..."
-                            // The manifest is read from the host here rather than assumed to
-                            // be in the workspace. The smoke stage below fetches it the same way,
-                            // but it runs AFTER this one, so this stage only ever worked on a
-                            // workspace where an earlier build had left the file behind: on a
-                            // clean one (Jenkins picking ...-tests@2, say) it aborted with
-                            // "e2e-targets.json not found", the bie index stayed empty, and the
-                            // only sign was the species-ws taxon count data check failing the
-                            // gate three hours later, as in build 537.
-                            sh """
-                                set -eu
-                                mkdir -p "${WORKSPACE}/e2e"
-                                if [ "${targetHost}" = "localhost" ] || [ "${targetHost}" = "127.0.0.1" ]; then
-                                    cp /data/docker-compose/e2e-targets.json "${WORKSPACE}/e2e/e2e-targets.json"
-                                else
-                                    ssh -o BatchMode=yes -o StrictHostKeyChecking=no ${targetHost} "cat /data/docker-compose/e2e-targets.json" > "${WORKSPACE}/e2e/e2e-targets.json"
-                                fi
-                            """
-                            // Credentials come from the inventory's local-passwords.ini, the same
-                            // source the Cypress login smoke uses: the OIDC client of bie-index plus
-                            // the CAS admin account (whose plaintext password the generator leaves in
-                            // a "random password: ..." comment). set +x so none of it reaches the log.
-                            // The endpoints come from e2e-targets.json rather than being hardcoded,
-                            // for the same reason the Cypress suite reads it: subdomain and path
-                            // deployments differ and the inventory is the only authority.
-                            sh """
-                                set -eu
-                                set +x
-                                PWFILE="${INVENTORY_DIR}/lademo-local-passwords.ini"
-                                TARGETS="${WORKSPACE}/e2e/e2e-targets.json"
-                                [ -f "\$PWFILE" ]  || { echo "WARN: \$PWFILE not found; cannot authenticate the import"; exit 1; }
-                                [ -f "\$TARGETS" ] || { echo "WARN: \$TARGETS not found; cannot resolve species-ws / auth URLs"; exit 1; }
-                                BIE_CLIENT_ID="\$(sed -nE 's/^[[:space:]]*bie_index_client_id[[:space:]]*=[[:space:]]*([^[:space:]]+).*/\\1/p' "\$PWFILE" | head -1)"
-                                BIE_CLIENT_SECRET="\$(sed -nE 's/^[[:space:]]*bie_index_client_secret[[:space:]]*=[[:space:]]*([^[:space:]]+).*/\\1/p' "\$PWFILE" | head -1)"
-                                BIE_ADMIN_USER="\$(sed -nE 's/^[[:space:]]*cas_first_admin_email[[:space:]]*=[[:space:]]*([^[:space:]]+).*/\\1/p' "\$PWFILE" | head -1)"
-                                BIE_ADMIN_PASS="\$(sed -nE 's/.*random password:[[:space:]]*([^[:space:]]+).*/\\1/p' "\$PWFILE" | head -1)"
-                                SPECIES_WS="\$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["services"].get("speciesWs",""))' "\$TARGETS")"
-                                CAS_BASE="\$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("auth",""))' "\$TARGETS")"
-                                [ -n "\$SPECIES_WS" ] || { echo "WARN: speciesWs absent from the manifest; bie-index is not exposed here"; exit 1; }
-                                [ -n "\$CAS_BASE" ]   || { echo "WARN: auth absent from the manifest; cannot reach the token endpoint"; exit 1; }
-                                scp -o BatchMode=yes -o StrictHostKeyChecking=no "${WORKSPACE}/scripts/e2e-bie-import.sh" ${targetHost}:/tmp/
-                                ssh -o BatchMode=yes -o StrictHostKeyChecking=no ${targetHost} "mkdir -p /tmp/bie-e2e"
-                                scp -o BatchMode=yes -o StrictHostKeyChecking=no -r "${WORKSPACE}/e2e/fixtures/bie-taxonomy" ${targetHost}:/tmp/bie-e2e/
-                                # Credentials travel in a 0600 file, never on the ssh command line:
-                                # argv is visible in `ps` on both ends however carefully it is quoted,
-                                # and a generator-random password can carry shell metacharacters.
-                                # The file is plain KEY=VALUE and is READ, not sourced, so nothing in
-                                # a value is ever evaluated. Removed on both ends whatever happens.
-                                ENVF=\$(mktemp)
-                                trap 'rm -f "\$ENVF"' EXIT
-                                chmod 600 "\$ENVF"
-                                cat > "\$ENVF" <<ENVEOF
-BIE_CLIENT_ID=\$BIE_CLIENT_ID
-BIE_CLIENT_SECRET=\$BIE_CLIENT_SECRET
-BIE_ADMIN_USER=\$BIE_ADMIN_USER
-BIE_ADMIN_PASS=\$BIE_ADMIN_PASS
-BIE_PUBLIC_URL=\$SPECIES_WS
-CAS_TOKEN_URL=\$CAS_BASE/oidc/oidcAccessToken
-FIXTURE_DIR=/tmp/bie-e2e/bie-taxonomy
-ENVEOF
-                                scp -o BatchMode=yes -o StrictHostKeyChecking=no "\$ENVF" ${targetHost}:/tmp/bie-e2e/env
-                                ssh -o BatchMode=yes -o StrictHostKeyChecking=no ${targetHost} '
-                                    set -eu
-                                    trap "rm -f /tmp/bie-e2e/env" EXIT
-                                    # case, not `[ -n ] &&`: under set -e a false test as the
-                                    # last statement of the loop body aborts the whole script.
-                                    while IFS="=" read -r k v; do
-                                      case "\$k" in ?*) export "\$k=\$v" ;; esac
-                                    done < /tmp/bie-e2e/env
-                                    bash /tmp/e2e-bie-import.sh --blocking
-                                '
-                            """
+                            // Manifest fetched by the script itself (build 537); credentials only
+                            // in a 0600 file copied to the host, never on a command line.
+                            sh "bash scripts/ci/bie-import.sh '${targetHost}'"
                             // Only now may the Cypress species count assertion apply. Set from the
                             // stage rather than from the parameter: RUN_BIE_IMPORT=true says we tried,
                             // this says it worked.
@@ -1260,63 +1087,12 @@ ENVEOF
                     def hosts = env.TARGET_HOSTS.trim().split(/\s+/)
                     def targetHost = hosts[0]
                     // Cypress consumes the inventory-generated manifest — build the docker cmd once.
+                    // Marks the run, fetches the manifest, credentials by name, the image
+                    // pulled again once if its layers are broken (#423): see the script.
                     def body = {
-                        // Marks the start of THIS run: post publishes only results newer than it,
-                        // so a run that never reaches Cypress publishes nothing instead of the
-                        // previous run's root-owned results (#422/#423 showed a stale 53/53).
-                        sh 'touch e2e/.run-started'
-                        // Fetch the manifest from a target host into the workspace for the container.
-                        sh """
-                            set -eu
-                            if [ "${targetHost}" = "localhost" ] || [ "${targetHost}" = "127.0.0.1" ]; then
-                                cp /data/docker-compose/e2e-targets.json "${WORKSPACE}/e2e/e2e-targets.json"
-                            else
-                                ssh -o BatchMode=yes -o StrictHostKeyChecking=no ${targetHost} "cat /data/docker-compose/e2e-targets.json" > "${WORKSPACE}/e2e/e2e-targets.json"
-                            fi
-                        """
-                        // For the login smoke (ENABLE_AUTH_TESTS), read the CAS admin credentials from
-                        // the inventory's local-passwords.ini — the email var plus the plaintext password
-                        // the generator leaves in a comment ("random password: ..."). Passed by name and
-                        // never echoed (set +x); no Jenkins secret needed.
-                        sh """
-                            set -eu
-                            set +x
-                            PWFILE="${INVENTORY_DIR}/lademo-local-passwords.ini"
-                            # The offline-download smoke (2-biocache/download.cy.ts) only needs a
-                            # REGISTERED address, not a login, so export it regardless of
-                            # ENABLE_AUTH_TESTS — otherwise that spec self-skips on every
-                            # auth-tests-off build and we lose the download coverage entirely.
-                            if [ -f "\$PWFILE" ]; then
-                                export CYPRESS_DOWNLOAD_EMAIL="\$(sed -nE 's/^[[:space:]]*cas_first_admin_email[[:space:]]*=[[:space:]]*([^[:space:]]+).*/\\1/p' "\$PWFILE" | head -1)"
-                            fi
-                            # The lists mutation spec (6-lists/manage.cy.ts) logs in via cy.loginTo("lists")
-                            # regardless of ENABLE_AUTH_TESTS, so it needs the same credentials whenever
-                            # RUN_LISTS_SEED is on.
-                            if [ "${params.ENABLE_AUTH_TESTS}" = "true" ] || [ "${params.RUN_LISTS_SEED}" = "true" ]; then
-                                if [ -f "\$PWFILE" ]; then
-                                    export CYPRESS_LADEMO_USERNAME="\$(sed -nE 's/^[[:space:]]*cas_first_admin_email[[:space:]]*=[[:space:]]*([^[:space:]]+).*/\\1/p' "\$PWFILE" | head -1)"
-                                    export CYPRESS_LADEMO_PASSWORD="\$(sed -nE 's/.*random password:[[:space:]]*([^[:space:]]+).*/\\1/p' "\$PWFILE" | head -1)"
-                                    [ -n "\$CYPRESS_LADEMO_PASSWORD" ] || echo "WARN: admin password not found in comments of \$PWFILE; login test will fail"
-                                else
-                                    echo "WARN: \$PWFILE not found; login test will fail"
-                                fi
-                            fi
-                            # Clean prior JUnit results INSIDE the container (runs as root) so the root-owned
-                            # results-*.xml written by earlier cypress runs are actually removed — the jenkins
-                            # user can't rm them, so otherwise junit republishes the last good run's stale
-                            # results and freezes the same failures at an ever-growing age. Then run fresh, so
-                            # junit reflects THIS build (or empty -> honest -> UNSTABLE, not stale-green).
-                            # The agent's Docker has corrupted a layer before ("missing parent ...
-                            # bucket: not found", #423): the image then never extracts and Cypress
-                            # never runs. Drop the local copy and pull it again once before giving up.
-                            CYPRESS_IMAGE=cypress/browsers:latest
-                            if ! docker pull -q "\$CYPRESS_IMAGE" >/dev/null 2>&1; then
-                                echo "WARN: pulling \$CYPRESS_IMAGE failed; removing the local copy and retrying"
-                                docker rmi -f "\$CYPRESS_IMAGE" >/dev/null 2>&1 || true
-                                docker pull -q "\$CYPRESS_IMAGE"
-                            fi
-                            docker run --rm -v "${WORKSPACE}/e2e:/e2e" -w /e2e -e CYPRESS_TARGET_ENV=lademo -e CYPRESS_TARGETS_FILE=/e2e/e2e-targets.json -e CYPRESS_LADEMO_USERNAME -e CYPRESS_LADEMO_PASSWORD -e CYPRESS_DOWNLOAD_EMAIL -e CYPRESS_ENABLE_AUTH_TESTS=${params.ENABLE_AUTH_TESTS} -e CYPRESS_ENABLE_MUTATION_TESTS=${params.RUN_LISTS_SEED} -e CYPRESS_BIE_HAS_DATA=\${BIE_HAS_DATA:-false} cypress/browsers:latest sh -c 'rm -rf /e2e/results; npm ci && npx cypress run'
-                        """
+                        withEnv(["ENABLE_AUTH_TESTS=${params.ENABLE_AUTH_TESTS}", "RUN_LISTS_SEED=${params.RUN_LISTS_SEED}"]) {
+                            sh "bash scripts/ci/cypress-smoke.sh '${targetHost}'"
+                        }
                     }
                     if (params.E2E_BLOCKING) {
                         body()
@@ -1337,40 +1113,11 @@ ENVEOF
                         // Guarded: this is diagnostics in a post block, so it must never be
                         // the reason a build goes red.
                         def hosts = env.TARGET_HOSTS?.trim() ? env.TARGET_HOSTS.trim().split(/\s+/) : []
-                        sh 'mkdir -p e2e/logs'
-                        for (h in hosts) {
-                            sh """
-                                set +e
-                                for svc in la_biocache-hub la_bie-hub; do
-                                    if [ "${h}" = "localhost" ] || [ "${h}" = "127.0.0.1" ]; then
-                                        docker logs --tail 200 "\$svc" > "e2e/logs/${h}-\$svc.log" 2>&1
-                                    else
-                                        ssh -o BatchMode=yes -o StrictHostKeyChecking=no ${h} "docker logs --tail 200 \$svc" > "e2e/logs/${h}-\$svc.log" 2>&1
-                                    fi
-                                    [ -s "e2e/logs/${h}-\$svc.log" ] || rm -f "e2e/logs/${h}-\$svc.log"
-                                done
-                                # The dashboard's logback pins LOG_DIR, so docker logs holds only its
-                                # boot lines (#547): take the app's own file and its last healthchecks.
-                                dash='docker inspect la_dashboard >/dev/null 2>&1 || exit 0; docker exec la_dashboard tail -n 400 /var/log/tomcat9/dashboard.log; echo "--- State.Health"; docker inspect --format "{{json .State.Health}}" la_dashboard'
-                                if [ "${h}" = "localhost" ] || [ "${h}" = "127.0.0.1" ]; then
-                                    sh -c "\$dash" > "e2e/logs/${h}-la_dashboard.log" 2>&1
-                                else
-                                    ssh -o BatchMode=yes -o StrictHostKeyChecking=no ${h} "\$dash" > "e2e/logs/${h}-la_dashboard.log" 2>&1
-                                fi
-                                [ -s "e2e/logs/${h}-la_dashboard.log" ] || rm -f "e2e/logs/${h}-la_dashboard.log"
-                                exit 0
-                            """
-                        }
+                        sh "bash scripts/ci/collect-hub-logs.sh e2e/logs ${hosts.join(' ')}"
                     }
                     // Only this run's results (see .run-started): e2e/results is root-owned and
                     // outlives a run that failed before Cypress wrote anything.
-                    sh '''
-                        rm -rf e2e/results-fresh && mkdir -p e2e/results-fresh
-                        if [ -f e2e/.run-started ] && [ -d e2e/results ]; then
-                            find e2e/results -name '*.xml' -newer e2e/.run-started -exec cp {} e2e/results-fresh/ \\;
-                        fi
-                        echo "E2E: publishing $(ls e2e/results-fresh | wc -l) result file(s) written by this run"
-                    '''
+                    sh 'bash scripts/ci/publish-e2e-results.sh e2e'
                     junit allowEmptyResults: true, testResults: 'e2e/results-fresh/*.xml'
                     archiveArtifacts artifacts: 'e2e/cypress/screenshots/**, e2e/cypress/videos/**, e2e/logs/**', allowEmptyArchive: true
                 }

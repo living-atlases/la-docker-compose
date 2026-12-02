@@ -5,11 +5,6 @@
 # (5 lines) of shell inside the Jenkinsfile. A ratchet: a count may only go down, and the
 # test fails until this file is lowered with it. A stage that is not listed may not grow
 # past the limit: put the shell in a script under scripts/ci/ and give it a test.
-   52 stage:E2E Smoke Tests
-   47 stage:BIE Taxonomy Import E2E
-   30 stage:Species groups baseline
-   25 stage:Airflow Ingest E2E
-   21 def:spatialPlaywrightSh
    13 def:bundleSpike
    10 def:trivyScan
     8 def:runRender
