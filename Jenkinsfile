@@ -369,6 +369,19 @@ def hotRedeployTest() {
     echo "✓ Hot redeploy test passed: no data loss, no nginx downtime, containers stable"
 }
 
+// The deploy's and the hot redeploy's wall times (#22), from the deploy-timings.txt that
+// scripts/ci/run-playbook.sh writes: in the build's description, so a run of builds shows
+// both side by side, and archived. 'Resolve topology' removes the previous build's file.
+def publishDeployTimings() {
+    if (!fileExists('deploy-timings.txt')) { return }
+    def line = sh(returnStdout: true, script: 'bash scripts/ci/deploy-timings.sh deploy-timings.txt').trim()
+    if (line) {
+        echo "Deploy timings: ${line}"
+        currentBuild.description = currentBuild.description ? "${currentBuild.description} | ${line}" : line
+    }
+    archiveArtifacts artifacts: 'deploy-timings.txt', allowEmptyArchive: true
+}
+
 pipeline {
     agent any
 
@@ -499,7 +512,7 @@ pipeline {
         booleanParam(
             name: 'TEST_REDEPLOY',
             defaultValue: false,
-            description: 'Hot-redeploy integrity test: after the green deploy, seed canary data (file + MySQL row), snapshot container IDs, start an nginx availability probe, re-run the playbooks WITHOUT cleaning, and assert nothing was destroyed, no downtime, and unchanged services kept their containers. Adds one full playbook run to the build.'
+            description: 'Hot-redeploy integrity test: after the green deploy, seed canary data (file + MySQL row), snapshot container IDs and their compose config-hash, start an nginx availability probe, re-run the playbooks WITHOUT cleaning, and assert nothing was destroyed, no downtime, and no container was recreated without a reason (unhealthy before, or its definition changed). Adds one full playbook run to the build; both runs\' durations go in the build description (deploy-timings.txt).'
         )
         booleanParam(
             name: 'RUN_AIRFLOW_INGEST',
@@ -556,6 +569,8 @@ pipeline {
         // the cluster with an alternative layout.
         stage('Resolve topology') {
             steps {
+                // No timing or redeploy report of a previous build may be published as this one's.
+                sh 'rm -f deploy-timings.txt redeploy-*.report'
                 script {
                     def topo = params.TOPOLOGY ?: 'default'
                     env.TOPOLOGY_SKIP_SERVICES = ''
@@ -1202,6 +1217,7 @@ pipeline {
 
     post {
         always {
+            script { publishDeployTimings() }
             echo "Pipeline finished."
         }
         success {

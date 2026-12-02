@@ -19,8 +19,14 @@
 # prints "Running playbook against docker_compose", the hot re-run (--hot)
 # "[redeploy-test] Re-running". Per-task timings (profile_tasks) are on.
 #
+# Durations (#22): each run's wall time, failed runs included, is printed as
+#   DEPLOY-TIMING run=deploy|hot-redeploy seconds=N rc=R clean_machine=true|false
+# and recorded in $WORKSPACE/deploy-timings.txt, which the deploy starts afresh and the
+# hot redeploy adds to; scripts/ci/deploy-timings.sh makes the build's summary of it.
+#
 # Reads VENV_DIR, INVENTORY_DIR, INVENTORY_PARENT_DIR, WORKSPACE (deploy-warnings.txt
-# goes there, for the Jenkinsfile's reportDeployWarnings).
+# goes there, for the Jenkinsfile's reportDeployWarnings), CLEAN_MACHINE (the build
+# parameter, only to label the timing).
 #
 #   LA_CI_REPO   the repository (default: the one this script is in)
 set -eu
@@ -73,4 +79,12 @@ if $hot; then
 else
     echo "Running playbook against docker_compose group (all hosts)..."
 fi
-ansible-playbook "$playbook" "${inventory[@]}" --limit docker_compose "${extra[@]}" -v
+timings="$WORKSPACE/deploy-timings.txt"
+if $hot; then run=hot-redeploy; else run=deploy; rm -f "$timings"; fi
+t0=$(date +%s)
+rc=0
+ansible-playbook "$playbook" "${inventory[@]}" --limit docker_compose "${extra[@]}" -v || rc=$?
+line="run=$run seconds=$(( $(date +%s) - t0 )) rc=$rc clean_machine=${CLEAN_MACHINE:-false}"
+echo "$line" >> "$timings"
+echo "DEPLOY-TIMING $line"
+exit "$rc"

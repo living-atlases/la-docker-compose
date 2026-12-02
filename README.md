@@ -507,7 +507,13 @@ Only those services are recreated, each one if its definition changed, and nothi
 The Jenkins parameter `TEST_REDEPLOY` verifies the contract end-to-end: after a
 green deploy it seeds canary data, probes nginx availability every second,
 re-runs the playbooks without cleaning, and fails the build on any data loss,
-nginx downtime, or spurious container recreation. The CI-only destructive
+nginx downtime, or a container recreated without a reason. The reasons are two:
+the container was unhealthy before, or its compose definition changed (its
+`com.docker.compose.config-hash` label differs); each recreate is listed with
+its reason. The host half is `scripts/ci/host-redeploy-probe.sh`, the rules
+`scripts/ci/redeploy-judge.py`, and each host's report is archived. The build
+description carries how long the deploy and the hot redeploy took
+(`deploy-timings.txt`, from `scripts/ci/run-playbook.sh`). The CI-only destructive
 stages (`CLEAN_MACHINE`, nuclear Docker cleanup) additionally refuse hosts not
 matching `CLEAN_HOSTS_ALLOW_REGEX`.
 

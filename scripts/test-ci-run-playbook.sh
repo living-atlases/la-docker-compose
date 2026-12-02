@@ -12,7 +12,11 @@
 #   3. the roles path, profile_tasks and the deploy-warnings file emptied beforehand;
 #   4. the log markers scripts/profile-build-log.py splits on: the deploy's, and with
 #      --hot the redeploy's;
-#   5. ansible-playbook's exit status is the script's.
+#   5. ansible-playbook's exit status is the script's;
+#   6. each run's wall time is printed (DEPLOY-TIMING) and recorded in
+#      $WORKSPACE/deploy-timings.txt, failed runs too: the deploy starts the file, the
+#      hot redeploy adds to it (#22);
+#   7. scripts/ci/deploy-timings.sh turns that file into the build's one-line summary.
 # Offline, ~0 s.
 #
 # Usage: bash scripts/test-ci-run-playbook.sh
@@ -78,5 +82,22 @@ grep -q '^Running playbook against docker_compose' <<<"$out" && bad "--hot print
 ANSIBLE_RC=4 bash "$RP" --playbook playbooks/site.yml --auto-deploy true >/dev/null 2>&1; rc=$?
 (( rc == 4 )) || bad "exit status $rc, want ansible-playbook's 4"
 
+# --- durations (#22) ---
+TF="$T/ws/deploy-timings.txt"
+echo 'run=stale seconds=1 rc=0' > "$TF"
+CLEAN_MACHINE=true bash "$RP" --playbook playbooks/site.yml --auto-deploy true > "$T/out" 2>&1
+grep -qE '^DEPLOY-TIMING run=deploy seconds=[0-9]+ rc=0 clean_machine=true$' "$T/out" || bad "deploy timing line: $(grep TIMING "$T/out")"
+grep -q stale "$TF" && bad "the deploy did not start a fresh timings file"
+ANSIBLE_RC=2 bash "$RP" --playbook playbooks/site.yml --auto-deploy true --hot > "$T/out" 2>&1
+grep -qE '^DEPLOY-TIMING run=hot-redeploy seconds=[0-9]+ rc=2' "$T/out" || bad "failed hot redeploy not timed: $(grep TIMING "$T/out")"
+(( $(wc -l < "$TF") == 2 )) || bad "timings file: $(cat "$TF")"
+printf 'run=deploy seconds=4452 rc=0 clean_machine=true\nrun=hot-redeploy seconds=190 rc=0 clean_machine=true\n' > "$TF"
+sum="$(bash "$REPO_DIR/scripts/ci/deploy-timings.sh" "$TF")"
+[[ "$sum" == "cold deploy 74m12s, hot redeploy 3m10s" ]] || bad "summary: '$sum'"
+printf 'run=deploy seconds=600 rc=0 clean_machine=false\nrun=hot-redeploy seconds=61 rc=2 clean_machine=false\n' > "$TF"
+sum="$(bash "$REPO_DIR/scripts/ci/deploy-timings.sh" "$TF")"
+[[ "$sum" == "deploy over kept data 10m00s, hot redeploy 1m01s (failed)" ]] || bad "summary without clean machine / failed: '$sum'"
+[[ -z "$(bash "$REPO_DIR/scripts/ci/deploy-timings.sh" "$T/none.txt")" ]] || bad "a missing file printed a summary"
+
 if (( fail )); then exit 1; fi
-echo "[PASS] run-playbook.sh: all inventories and hubs, extra vars as one argument, env, markers, exit status"
+echo "[PASS] run-playbook.sh: all inventories and hubs, extra vars as one argument, env, markers, exit status, durations"

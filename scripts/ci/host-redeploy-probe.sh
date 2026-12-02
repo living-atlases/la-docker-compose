@@ -9,14 +9,17 @@
 # start   seeds the canaries (a file in /data outside every compose-managed dir, and a row
 #         in a throwaway MySQL schema: no app table is touched, the root password comes
 #         from the container's env and never leaves the host), snapshots the running la_*
-#         containers (name, id, health), and starts an availability probe of the local
+#         containers (name, id, health, compose config-hash), and starts an availability
+#         probe of the local
 #         nginx, once a second, in the background.
 # finish  stops the probe, snapshots the containers again, checks the canaries, prints
 #         the report and removes every trace (files, probe, canary schema).
 #
 # The report, one record per line, for redeploy-judge.py:
-#   before <name> <id> <health>       health: healthy, unhealthy, starting or none
-#   after <name> <id>
+#   before <name> <id> <health> <hash>   health: healthy, unhealthy, starting or none
+#   after <name> <id> <hash>
+# <hash> is the com.docker.compose.config-hash label (`-` without one): it changes when
+# the service's compose definition does, which is a reason to recreate it (#22).
 #   probe <HH:MM:SS> OK|SLOW|DOWN <curl rc>
 #   canary-file present|missing
 #   canary-mysql <rows>|absent        absent: no la_mysql on this host
@@ -35,6 +38,13 @@ DATA="${LA_CI_DATA_DIR:-/data}"
 S="${LA_CI_STATE_DIR:-/tmp}"
 CANARY="$DATA/.redeploy-canary"
 running() { sudo docker ps --format '{{.Names}}' | grep -qx "$1"; }
+# The running la_* containers: name, id, config-hash; sorted.
+snapshot() {
+    sudo docker ps --filter "name=la_" --format '{{.Names}} {{.ID}}' | while read -r nm cid; do
+        hash=$(sudo docker inspect -f '{{index .Config.Labels "com.docker.compose.config-hash"}}' "$nm" 2>/dev/null)
+        echo "$nm $cid ${hash:--}"
+    done | sort
+}
 
 case "${1:-}" in
 start)
@@ -47,10 +57,10 @@ start)
           REPLACE INTO redeploy_canary.t VALUES (1, UNIX_TIMESTAMP());"' </dev/null
         echo "mysql canary seeded"
     fi
-    sudo docker ps --filter "name=la_" --format '{{.Names}} {{.ID}}' | while read -r nm cid; do
+    snapshot | while read -r nm cid hash; do
         h=$(sudo docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$nm" 2>/dev/null || echo none)
-        echo "$nm $cid $h"
-    done | sort > "$S/redeploy-before.txt"
+        echo "$nm $cid $h $hash"
+    done > "$S/redeploy-before.txt"
     wc -l < "$S/redeploy-before.txt" | sed 's/$/ la_* containers running/'
     sudo rm -f "$S/redeploy-probe.stop" "$S/redeploy-probe.log"
     if running la_nginx; then
@@ -72,7 +82,7 @@ finish)
     sudo touch "$S/redeploy-probe.stop"; sleep "${LA_CI_PROBE_SETTLE:-2}"
     [ -f "$S/redeploy-probe.log" ] && sed 's/^/probe /' "$S/redeploy-probe.log"
     sed 's/^/before /' "$S/redeploy-before.txt" 2>/dev/null || true
-    sudo docker ps --filter "name=la_" --format '{{.Names}} {{.ID}}' | sort | sed 's/^/after /'
+    snapshot | sed 's/^/after /'
     if sudo test -f "$CANARY"; then echo "canary-file present"; else echo "canary-file missing"; fi
     if running la_mysql; then
         n=$(sudo docker exec la_mysql sh -c 'mysql -N -uroot -p"$MYSQL_ROOT_PASSWORD" -e "SELECT COUNT(*) FROM redeploy_canary.t;"' </dev/null 2>/dev/null || echo 0)

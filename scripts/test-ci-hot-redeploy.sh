@@ -7,8 +7,10 @@
 #   redeploy-judge.py on fixture reports:
 #     1. a clean report passes; one DOWN probe sample fails, SLOW ones do not;
 #     2. a lost file canary, a lost MySQL row fail; no la_mysql on the host is fine;
-#     3. a healthy container recreated or stopped fails, naming it; one that was
-#        unhealthy before may be recreated;
+#     3. a container recreated without a reason fails, naming it; the reasons (#22):
+#        it was unhealthy before (the redeploy heals it), or its compose definition
+#        changed (config-hash label), shown with the old and new hash; a stopped one
+#        fails too;
 #     4. a report with nothing in it fails (a host that never reported is not a pass);
 #   host-redeploy-probe.sh start + finish against a stub docker, curl and sudo, in temp
 #   dirs standing in for /data and /tmp:
@@ -29,12 +31,14 @@ fail=0
 bad() { echo "[FAIL] $*"; fail=1; }
 
 # --- the verdict -------------------------------------------------------------------------
-base='before la_cas c1 healthy
-before la_collectory c2 unhealthy
-before la_nginx c3 none
-after la_cas c1
-after la_collectory c9
-after la_nginx c3
+base='before la_cas c1 healthy h1
+before la_collectory c2 unhealthy h2
+before la_nginx c3 none h3
+before la_biocache-hub c4 healthy h4
+after la_cas c1 h1
+after la_collectory c9 h2
+after la_nginx c3 h3
+after la_biocache-hub c8 h4new
 probe 10:00:00 OK 0
 probe 10:00:01 SLOW 28
 canary-file present
@@ -42,7 +46,9 @@ canary-mysql 1'
 judge() { printf '%s\n' "$1" > "$T/r"; python3 "$JUDGE" "$T/r" > "$T/out"; }
 
 judge "$base" || bad "a clean report failed: $(cat "$T/out")"
-grep -q 'SKIP: la_collectory was unhealthy before' "$T/out" || bad "an unhealthy-before recreate not shown as allowed"
+grep -q 'RECREATED: la_collectory (was unhealthy before' "$T/out" || bad "an unhealthy-before recreate not shown with its reason: $(cat "$T/out")"
+grep -q 'RECREATED: la_biocache-hub (its definition changed: config-hash h4 -> h4new)' "$T/out" || bad "a definition change not shown as the reason: $(cat "$T/out")"
+grep -q 'containers: 4 before, 2 recreated with a reason, 0 without' "$T/out" || bad "recreate summary: $(cat "$T/out")"
 grep -q '0 down (refused/reset) / 1 slow' "$T/out" || bad "probe summary: $(cat "$T/out")"
 
 judge "$base
@@ -53,9 +59,9 @@ judge "${base/canary-file present/canary-file missing}" && bad "a lost file cana
 judge "${base/canary-mysql 1/canary-mysql 0}" && bad "a lost MySQL canary passed"
 judge "${base/canary-mysql 1/canary-mysql absent}" || bad "no la_mysql on the host failed"
 
-judge "${base/after la_cas c1/after la_cas c7}" && bad "a healthy container recreated passed"
-grep -q 'FAIL: container la_cas was recreated (now c7), was c1' "$T/out" || bad "recreate message: $(cat "$T/out")"
-judge "${base/after la_cas c1/}" && bad "a healthy container stopped passed"
+judge "${base/after la_cas c1 h1/after la_cas c7 h1}" && bad "a healthy container recreated with the same definition passed"
+grep -q 'FAIL: container la_cas was recreated without a reason (now c7, was c1, same definition)' "$T/out" || bad "recreate message: $(cat "$T/out")"
+judge "${base/after la_cas c1 h1/}" && bad "a healthy container stopped passed"
 grep -q 'FAIL: container la_cas was stopped' "$T/out" || bad "stopped message: $(cat "$T/out")"
 
 judge "" && bad "an empty report passed"
@@ -70,7 +76,7 @@ cat > "$T/bin/docker" <<'STUB'
 #!/bin/bash
 case "$1" in
   ps) case "$*" in *'{{.ID}}'*) cat "$T/containers" ;; *) cut -d' ' -f1 "$T/containers" ;; esac ;;
-  inspect) echo healthy ;;
+  inspect) case "$*" in *config-hash*) echo "hash-$4" ;; *) echo healthy ;; esac ;;
   exec) case "$*" in *"SELECT COUNT"*) echo 1 ;; esac ;;
 esac
 STUB
@@ -86,7 +92,8 @@ sleep 0.5
 bash "$PROBE" finish > "$T/report" 2>/dev/null || bad "finish failed"
 python3 "$JUDGE" "$T/report" > "$T/out" || bad "round trip report failed the judge: $(cat "$T/out")"
 grep -q '^probe .* OK 0$' "$T/report" || bad "no probe samples in the report"
-grep -qx 'before la_nginx n1 healthy' "$T/report" || bad "before snapshot missing: $(cat "$T/report")"
+grep -qx 'before la_nginx n1 healthy hash-la_nginx' "$T/report" || bad "before snapshot (with config-hash) missing: $(cat "$T/report")"
+grep -qx 'after la_nginx n1 hash-la_nginx' "$T/report" || bad "after snapshot (with config-hash) missing: $(cat "$T/report")"
 left="$(ls -A "$T/data" "$T/state" | grep -v '^$' | grep -v ':$' | tr '\n' ' ')"
 [[ -z "$left" ]] || bad "left behind after finish: $left"
 
