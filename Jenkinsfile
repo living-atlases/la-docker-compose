@@ -872,84 +872,16 @@ pipeline {
         stage('Prepare environment') {
             when { expression { !params.ONLY_CLEAN } }
             steps {
-                sh """
-                    set -eu
-                    
-                    echo "Creating base directories..."
-                    mkdir -p "${BASE_DIR}" "${GENERATOR_DIR}" "${INVENTORY_PARENT_DIR}" "${INVENTORY_DIR}"
-                    
-                    echo "Initializing ala-install submodule..."
-                    git submodule update --init --remote ala-install
-                    echo "ala-install submodule SHA: \$(git -C ala-install rev-parse HEAD)"
-
-                    # Per-host-artifact guard, NOW that ala-install is synced to the deployed
-                    # commit: the Lucene nameindex is per-host and must not be run_once (with it,
-                    # the index lands on host-1 only and hosts -2/-3 crash-loop on
-                    # FileNotFoundException). Milliseconds; guards the one bug class the
-                    # single-host topology fixtures structurally cannot reach.
-                    echo "Checking per-host artifacts (ala-install synced)..."
-                    bash scripts/check-per-host-artifacts.sh
-                    # Disable sparse checkout in case it was left active from a prior build
-                    git -C ala-install config core.sparseCheckout false 2>/dev/null || true
-                    git -C ala-install read-tree -mu HEAD 2>/dev/null || true
-                    echo "ala-install SQL files present: \$(ls ala-install/ansible/roles/logger-service/files/db/*.sql 2>/dev/null | wc -l || echo 0)"
-
-                    # pipelines-airflow submodule: pinned SHA (NO --remote) — only needed
-                    # when use_airflow=true (NO-AWS overlay). Soft-fail so it never blocks
-                    # the stack build when Airflow is disabled.
-                    echo "Initializing pipelines-airflow submodule (pinned SHA)..."
-                    git submodule update --init pipelines-airflow || true
-                    echo "pipelines-airflow submodule SHA: \$(git -C pipelines-airflow rev-parse HEAD 2>/dev/null || echo MISSING)"
-
-                    echo "Setting up Python virtual environment for Ansible..."
-                    if [ ! -d "${VENV_DIR}" ]; then
-                        python3 -m venv "${VENV_DIR}"
-                    fi
-                    
-                    # Upgrade pip
-                    "${VENV_DIR}/bin/pip" install --upgrade pip
-                    
-                    # Install Ansible: the version ala-install upstream supports, the same the
-                    # tests ran on (ansible-constraints.txt). Unpinned, a recreated venv would
-                    # pull the latest ansible-core, which the roles are not tested against.
-                    "${VENV_DIR}/bin/pip" install -c ansible-constraints.txt ansible ansible-core
-                    "${VENV_DIR}/bin/pip" check
-
-                    # Verify Ansible installation
-                    echo "Verifying Ansible installation..."
-                    test -x "${VENV_DIR}/bin/ansible-playbook" || { echo "ERROR: ansible-playbook not found in venv"; exit 1; }
-                    "${VENV_DIR}/bin/ansible-playbook" --version
-                    # The pin matches the (just synced) ala-install README, and the tests'
-                    # venv and this one both carry it.
-                    bash scripts/test-ansible-version-pin.sh "${WORKSPACE}/.venv-molecule" "${VENV_DIR}"
-
-                    echo "Ansible venv ready at: ${VENV_DIR}"
-                """
+                // Dirs, submodules, the per-host-artifact guard (after the sync, #317), the
+                // deploy venv from ansible-constraints.txt (#432). See the script.
+                sh 'bash scripts/ci/prepare-env.sh'
             }
         }
 
         stage('Update dependencies') {
             when { expression { !params.ONLY_CLEAN } }
             steps {
-                sh """
-                    set -eu
-                    if [ ! -d "${GENERATOR_DIR}/.git" ]; then
-                        rm -rf "${GENERATOR_DIR}"
-                        git clone "${env.GENERATOR_GIT_URL}" "${GENERATOR_DIR}"
-                    else
-                        # Aggressively clean node_modules BEFORE git operations
-                        if [ -d "${GENERATOR_DIR}/node_modules" ]; then
-                            echo "Pre-cleaning node_modules in generator-living-atlas..."
-                            chmod -R u+w "${GENERATOR_DIR}/node_modules" 2>/dev/null || true
-                            rm -rf "${GENERATOR_DIR}/node_modules"
-                        fi
-                    fi
-                    cd "${GENERATOR_DIR}"
-                    git fetch --prune origin
-                    git checkout -B "${params.GENERATOR_BRANCH}" "origin/${params.GENERATOR_BRANCH}"
-                    git reset --hard "origin/${params.GENERATOR_BRANCH}"
-                    git clean -fdx
-                """
+                sh "bash scripts/ci/generator-checkout.sh '${params.GENERATOR_BRANCH}'"
             }
         }
 
@@ -977,23 +909,8 @@ pipeline {
                         env.DO_REDEPLOY = 'true'
                         echo 'Force or Manual redeploy detected.'
                     } else {
-                        def results = sh(
-                            script: """
-                                set -eu
-                                GEN_SHA=\$(cd "${GENERATOR_DIR}" && git rev-parse HEAD)
-                                SELF_SHA=\$(git rev-parse HEAD)
-                                
-                                GEN_FILE="${BASE_DIR}/.last_sha_gen"
-                                SELF_FILE="${BASE_DIR}/.last_sha_self"
-                                
-                                CHANGED="false"
-                                if [ ! -f "\$GEN_FILE" ] || [ "\$(cat "\$GEN_FILE")" != "\$GEN_SHA" ]; then echo "\$GEN_SHA" > "\$GEN_FILE"; CHANGED="true"; fi
-                                if [ ! -f "\$SELF_FILE" ] || [ "\$(cat "\$SELF_FILE")" != "\$SELF_SHA" ]; then echo "\$SELF_SHA" > "\$SELF_FILE"; CHANGED="true"; fi
-                                
-                                echo "\$CHANGED|\$GEN_SHA|\$SELF_SHA"
-                            """,
-                            returnStdout: true
-                        ).trim().split('\\|')
+                        def results = sh(returnStdout: true,
+                            script: "bash scripts/ci/sha-changed.sh '${BASE_DIR}' '${GENERATOR_DIR}'").trim().split('\\|')
 
                         env.DO_REDEPLOY = (results[0] == 'true') ? 'true' : 'false'
                         echo "GEN_SHA:  ${results[1]}"
@@ -1007,170 +924,17 @@ pipeline {
         stage('Install generator deps') {
             when { expression { env.DO_REDEPLOY == 'true' && !params.ONLY_CLEAN } }
             steps {
-                sh """
-                    set -eu
-                    
-                    # Detect Node.js installation path (like reference Jenkinsfile)
-                    NODE_HOME="\$(cd "\$(dirname "\$(which node)")/.." && pwd)"
-                    NPM="node \$NODE_HOME/lib/node_modules/npm/bin/npm-cli.js"
-                    
-                    echo "Node version:"
-                    node -v
-                    echo "NPM version:"
-                    \$NPM -v
-                    
-                    cd "${GENERATOR_DIR}"
-                    
-                    # Use npm ci if package-lock.json exists, otherwise npm install with --ignore-scripts
-                    # The --ignore-scripts prevents husky from running post-install hooks which can fail
-                    # if the old husky version is incompatible with newer Node versions
-                    if [ -f package-lock.json ]; then
-                        echo "Found package-lock.json, using npm ci for reproducibility..."
-                        \$NPM ci --no-audit --no-fund --ignore-scripts
-                    else
-                        echo "No package-lock.json found, using npm install..."
-                        \$NPM install --no-audit --no-fund --ignore-scripts
-                    fi
-                    
-                    # Verify yeoman-generator is available (should be in package.json as devDependency)
-                    test -d node_modules/yeoman-generator || { echo "ERROR: yeoman-generator not installed"; exit 1; }
-                    echo "✓ yeoman-generator installed successfully"
-                    
-                    echo "Generator package version:"
-                    node -e "console.log(require('./package.json').version)"
-                """
+                sh 'bash scripts/ci/generator-deps.sh'
             }
         }
 
         stage('Regenerate inventories') {
             when { expression { env.DO_REDEPLOY == 'true' && !params.ONLY_CLEAN } }
             steps {
-                sh """
-                    set -eu
-                    
-                    # Detect Node.js installation path
-                    NODE_HOME="\$(cd "\$(dirname "\$(which node)")/.." && pwd)"
-                    NPM="node \$NODE_HOME/lib/node_modules/npm/bin/npm-cli.js"
-                    
-                    cd "${INVENTORY_PARENT_DIR}"
-                    
-                    echo "Initializing npm environment in inventory directory..."
-                    if [ ! -f package.json ]; then
-                        \$NPM init -y >/dev/null 2>&1
-                    fi
-                    
-                    # Clean up node_modules to ensure fresh installation
-                    echo "Cleaning node_modules and package-lock.json..."
-                    rm -rf node_modules package-lock.json
-                    
-                    echo "Installing generator and runner via npm..."
-                    \$NPM install --no-audit --no-fund yo yeoman-environment yeoman-generator generator-living-atlas@latest
-                    # yo runs the generator found here, so without this GENERATOR_BRANCH only
-                    # picks the checkout whose SHA and deps are looked at, and a build asking
-                    # for a branch silently generates with the npm release.
-                    if [ "${params.GENERATOR_BRANCH}" != "master" ]; then
-                        echo "Using generator-living-atlas from branch ${params.GENERATOR_BRANCH}"
-                        \$NPM install --no-audit --no-fund --no-save "${GENERATOR_DIR}"
-                    fi
-
-                    # Verify installations
-                    echo "Verifying installations..."
-                    \$NPM ls yo --depth=0
-                    \$NPM ls generator-living-atlas --depth=0
-                    \$NPM ls yeoman-generator --depth=0
-                    
-                    echo "Generator version:"
-                    node -e "console.log('generator-living-atlas:', require('generator-living-atlas/package.json').version)"
-                    node -e "console.log('generator-living-atlas path:', require.resolve('generator-living-atlas/package.json'))"
-                    
-                    # Remove stale branding workspace so the republished (vite)
-                    # generator writes a pristine tree. --force overwrites files
-                    # the generator writes but never deletes ones it no longer
-                    # writes, so a brunch→vite switch would otherwise leave a
-                    # stale brunch-config.js / yarn.lock behind.
-                    echo "Cleaning stale branding workspace before replay..."
-                    rm -rf "${INVENTORY_PARENT_DIR}/lademo-branding"
-
-                    # --- Topology overlay -------------------------------------------------
-                    # The agent's .yo-rc.json is the la-toolkit-synced source of truth. For a
-                    # non-default TOPOLOGY we back it up ONCE (.la-toolkit-base) and derive the
-                    # variant .yo-rc from that pristine base, so repeated alternative builds
-                    # never compound. The next default build restores the base and deletes the
-                    # backup (NOTE: re-sync from la-toolkit only while no backup file exists,
-                    # i.e. while the cluster is on the default topology).
-                    YORC="${INVENTORY_PARENT_DIR}/.yo-rc.json"
-                    YORC_BASE="${INVENTORY_PARENT_DIR}/.yo-rc.json.la-toolkit-base"
-                    if [ "${params.TOPOLOGY}" != "default" ]; then
-                        if [ ! -f "\$YORC_BASE" ]; then
-                            cp "\$YORC" "\$YORC_BASE"
-                            echo "Backed up la-toolkit .yo-rc to \$YORC_BASE"
-                        fi
-                        echo "Applying topology overlay: ${params.TOPOLOGY}"
-                        # The extra hosts are not in the .yo-rc: their IP comes from ~/.ssh/config.
-                        EXTRA_HOST_ARGS=""
-                        for h in ${env.EXTRA_TARGET_HOSTS}; do
-                            EXTRA_HOST_ARGS="\$EXTRA_HOST_ARGS --extra-host \$h:\$(ssh -G "\$h" | awk '/^hostname /{print \$2}')"
-                        done
-                        python3 "${WORKSPACE}/scripts/apply-topology.py" apply \
-                            --base "\$YORC_BASE" \
-                            --placement "${WORKSPACE}/topologies/${params.TOPOLOGY}.placement.json" \
-                            --out "\$YORC" \$EXTRA_HOST_ARGS
-                        echo "Front-proxy routing this variant needs (apply in ansible-extras):"
-                        python3 "${WORKSPACE}/scripts/apply-topology.py" proxy-map \
-                            --base "\$YORC_BASE" \
-                            --placement "${WORKSPACE}/topologies/${params.TOPOLOGY}.placement.json" \$EXTRA_HOST_ARGS
-                    elif [ -f "\$YORC_BASE" ]; then
-                        echo "TOPOLOGY=default: restoring la-toolkit .yo-rc from backup"
-                        mv "\$YORC_BASE" "\$YORC"
-                    fi
-                    # ----------------------------------------------------------------------
-
-                    echo "Running generator..."
-                    node ./node_modules/yo/lib/cli.js living-atlas --replay-dont-ask --force
-                    
-                    echo "Verifying generated inventory..."
-                    test -f "${INVENTORY_DIR}/lademo-inventory.ini" || { echo "ERROR: inventory not generated"; exit 1; }
-                    ls -lh "${INVENTORY_DIR}/lademo-inventory.ini"
-                    echo "✓ Inventory generated successfully"
-
-                    # Refresh base-branding to its latest before it is packaged into the
-                    # branding-builder image. The replay above provisions lademo-branding
-                    # (a clone of living-atlases/base-branding); pull origin so CI builds
-                    # with the CURRENT branding source (vite config, footer/head/banner).
-                    #
-                    # CRITICAL: the replay does NOT initialise base-branding's git submodules,
-                    # so commonui-bs3-2019 is left as an EMPTY gitlink directory. That ALA
-                    # submodule ships its build/ COMMITTED (js/css/fonts: bootstrap, jquery,
-                    # ala-styles, application.js, font-awesome, autocomplete) at the pinned
-                    # commit, and our pipeline only CONSUMES it (vite static-copy) — it never
-                    # rebuilds commonui. An empty submodule => the bundle ships without those
-                    # assets => apps requesting /brand-2023/css/ala-styles.css etc. get 404
-                    # (ORB-blocked CSS/JS -> unstyled site). So we MUST check out the pinned
-                    # submodule. Use --init (the recorded pin), NOT --remote (which would
-                    # advance to a tip that may have dropped the committed build/).
-                    # Non-blocking: a refresh hiccup must never fail the deploy, and it
-                    # skips cleanly when the replayed tree is not a git checkout.
-                    if [ -d "${INVENTORY_PARENT_DIR}/lademo-branding/.git" ]; then
-                      # base-branding's canonical branch is `main` (github.com/living-atlases/base-branding).
-                      # The replay's fresh clone checks out the repo DEFAULT branch — still `master`, which
-                      # LACKS app/spatial/ (the Spatial Portal skin). On master the branding-builder ships
-                      # without dist/spatial, so spatial-hub falls back to the stock ALA portal layout
-                      # (skin.layout auto-detect finds no gsp -> portal). Force lademo-branding onto
-                      # origin/main so CI builds the CURRENT branding (works even from a single-branch clone).
-                      echo "Refreshing base-branding to origin/main..."
-                      git -C "${INVENTORY_PARENT_DIR}/lademo-branding" fetch --prune origin main || echo "WARN: fetch origin/main failed (continuing with replayed tree)"
-                      git -C "${INVENTORY_PARENT_DIR}/lademo-branding" checkout -B main FETCH_HEAD || echo "WARN: checkout main failed (continuing with replayed tree)"
-                      echo "Initialising commonui-bs3-2019 submodule (ships committed build/ assets)..."
-                      git -C "${INVENTORY_PARENT_DIR}/lademo-branding" submodule update --init commonui-bs3-2019 || echo "WARN: commonui submodule init failed (branding may miss commonui assets)"
-                      if ls "${INVENTORY_PARENT_DIR}/lademo-branding/commonui-bs3-2019/build/css/ala-styles.css" >/dev/null 2>&1; then
-                        echo "✓ commonui build/ present (ala-styles.css found)"
-                      else
-                        echo "WARN: commonui build/ missing after submodule init — branding bundle will lack commonui assets (ala-styles, jquery, bootstrap)"
-                      fi
-                    else
-                      echo "INFO: ${INVENTORY_PARENT_DIR}/lademo-branding has no .git; skipping base-branding pull"
-                    fi
-                """
+                // The TOPOLOGY overlay over the la-toolkit .yo-rc (backed up once, restored on
+                // the next default build), the replay, and base-branding on main with its
+                // commonui submodule. See the script.
+                sh "bash scripts/ci/regenerate-inventories.sh '${params.TOPOLOGY}' '${params.GENERATOR_BRANCH}'"
             }
         }
 
@@ -1190,30 +954,7 @@ pipeline {
             // refresh the baseline in the same commit -- the failure message says how.
             when { expression { !params.ONLY_CLEAN } }
             steps {
-                sh """
-                    set -eu
-                    cd "\${WORKSPACE}"
-                    # ansible lives in the pipeline's venv, not on the default PATH. The
-                    # first run of this stage died claiming it could not parse the
-                    # inventory, when ansible-inventory simply was not there.
-                    export PATH="${VENV_DIR}/bin:\$PATH"
-                    BASE_TMP="\$(mktemp -d)"
-                    trap 'rm -rf "\$BASE_TMP"' EXIT
-                    scripts/render-properties-offline.sh \
-                        \$(printf -- '--inventory %s ' "${INVENTORY_DIR}"/*.ini) \
-                        --no-all-fallback \
-                        --output "\$BASE_TMP"
-                    # A variant that switches services on renders more than the default
-                    # layout, so it keeps its own frozen URLs next to its placement.
-                    BASELINE=config-baseline.json
-                    VARIANT_BASELINE="topologies/${params.TOPOLOGY}.config-baseline.json"
-                    if [ -f "\$VARIANT_BASELINE" ]; then BASELINE="\$VARIANT_BASELINE"; fi
-                    scripts/config-baseline.py check --from "\$BASE_TMP" --baseline "\$BASELINE"
-                    # The baseline only sees CHANGE: a URL already wrong when it was frozen
-                    # passes it forever, which is how spatial-hub's lists.urlUi kept pointing
-                    # at lists.ala.org.au. This rejects any undeclared ALA service/test host.
-                    scripts/config-baseline.py ala-hosts --from "\$BASE_TMP"
-                """
+                sh "bash scripts/ci/config-url-baseline.sh '${params.TOPOLOGY}'"
             }
         }
 
@@ -1326,22 +1067,7 @@ pipeline {
                         def targetHost = h
                         echo "Validating docker-compose on ${targetHost}..."
                         
-                        sh """
-                            set -eu
-                            
-                            # Check if docker-compose.yml was generated and is valid
-                            if [ "${targetHost}" = "localhost" ] || [ "${targetHost}" = "127.0.0.1" ]; then
-                                echo "Checking docker-compose.yml on localhost..."
-                                test -f /data/docker-compose/docker-compose.yml || { echo "ERROR: docker-compose.yml not found on localhost"; exit 1; }
-                                docker compose -f /data/docker-compose/docker-compose.yml config >/dev/null || { echo "ERROR: docker-compose.yml invalid on localhost"; exit 1; }
-                                echo "✓ docker-compose.yml valid on localhost"
-                            else
-                                echo "Checking docker-compose.yml on ${targetHost}..."
-                                ssh ${targetHost} "test -f /data/docker-compose/docker-compose.yml" || { echo "ERROR: docker-compose.yml not found on ${targetHost}"; exit 1; }
-                                ssh ${targetHost} "docker compose -f /data/docker-compose/docker-compose.yml config >/dev/null" || { echo "ERROR: docker-compose.yml invalid on ${targetHost}"; exit 1; }
-                                echo "✓ docker-compose.yml valid on ${targetHost}"
-                            fi
-                        """
+                        sh "bash scripts/ci/on-host.sh '${targetHost}' scripts/ci/host-compose-valid.sh"
                     }
                     echo "✓ All docker-compose.yml files validated successfully"
                 }
