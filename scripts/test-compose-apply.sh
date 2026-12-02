@@ -40,7 +40,7 @@ EOF
 echo "\$*" >>"$tmp/calls"
 case "\$*" in
   "compose config --format json") cat "$tmp/config.json" ;;
-  "compose config --services") cat "$tmp/services" ;;
+  "compose config --services") cat "$tmp/services" || exit 1 ;;
   "compose ps --services --status=running") cat "$tmp/running" ;;
   "compose ps -q app") echo cid-app ;;
   "compose ps -q web") echo cid-web ;;
@@ -115,6 +115,11 @@ ARGS --only collectory,alerts" ] && grep -qx 'present collectory' "$tmp/out" &&
   run gate --allow-service-removal && ok "gate: --allow-service-removal lets it through" || bad "gate allowed: $(cat "$tmp/out")"
   printf 'app\nweb\n' >"$tmp/running"
   run gate && ok "gate: nothing lost, nothing said" || bad "gate clean: $(cat "$tmp/out")"
+  mv "$tmp/services" "$tmp/services.ok"
+  run gate && bad "gate: a failing compose config passed" ||
+    { grep -q 'SAFETY GATE' "$tmp/out" && bad "gate: a failing compose config read as every service lost" ||
+      ok "gate: a failing compose config fails as itself"; }
+  mv "$tmp/services.ok" "$tmp/services"
 
   # 4. pull / branding
   cat >"$tmp/config.json" <<'EOF'

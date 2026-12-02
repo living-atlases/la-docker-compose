@@ -193,8 +193,12 @@ step_detect() {
 }
 
 step_gate() {
-  local gone
-  gone=$(comm -23 <(compose ps --services --status=running | sort -u) <(compose config --services | sort -u))
+  local running defined gone
+  # Into variables first: inside <(...) a failing compose would read as "no services defined"
+  # and report every running one as about to be deleted.
+  running=$(compose ps --services --status=running)
+  defined=$(compose config --services)
+  gone=$(comm -23 <(sort -u <<<"$running") <(sort -u <<<"$defined"))
   [ -n "$gone" ] || return 0
   if $ALLOW_REMOVAL; then
     echo "allow_service_removal=true: compose up will remove:" $gone
