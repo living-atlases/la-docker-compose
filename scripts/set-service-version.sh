@@ -126,14 +126,24 @@ export COMPOSE_ENV_FILES="$envs"
 compose() { docker compose "$@"; }
 
 # The services whose image reads one of these variables, among those with a container here.
-raw=$(compose config --no-interpolate --format json)
-mapfile -t found < <(printf '%s' "$raw" | python3 -c '
-import json, re, sys
-envs = sys.argv[1].split(",")
-for n, s in json.load(sys.stdin)["services"].items():
-    m = re.match(r"^\$\{([A-Z0-9_]+):-(.*)\}$", s.get("image", ""))
-    if m and m.group(1) in envs:
-        print(n, m.group(1), m.group(2))' "$ENV_NAMES")
+# Not `config --no-interpolate`: it refuses an included file with a variable in a key or a
+# list (la_pipelines' `networks: [${DOCKER_NETWORK:-internal}]`), so it failed on every
+# pipelines host. Compose itself resolves, twice: with each variable set to a marker (the
+# services whose image comes out as that marker read it), and with each variable set empty
+# (the shell wins over the env files, and `:-` takes the default: the template's default).
+marks=(); blanks=()
+for e in ${ENV_NAMES//,/ }; do
+  marks+=("$e=set-version.marker/${e,,}"); blanks+=("$e=")
+done
+marked=$(env "${marks[@]}" docker compose config --format json)
+deflt=$(env "${blanks[@]}" docker compose config --format json)
+mapfile -t found < <(python3 -c '
+import json, sys
+marked, deflt = json.loads(sys.argv[2])["services"], json.loads(sys.argv[3])["services"]
+for e in sys.argv[1].split(","):
+    for n, s in marked.items():
+        if s.get("image") == "set-version.marker/" + e.lower():
+            print(n, e, deflt[n]["image"])' "$ENV_NAMES" "$marked" "$deflt")
 svcs=(); declare -A env_of=(); declare -A def_of=()
 for line in "${found[@]}"; do
   read -r s e d <<<"$line"
@@ -182,6 +192,8 @@ for i, l in enumerate(lines):
     k = l.split("=", 1)[0]
     if k in refs:
         lines[i] = f"{k}={refs[k]}"; seen.add(k)
+    elif l.startswith(f"# set-service-version.sh: {var}="):
+        lines[i] = f"# set-service-version.sh: {var}={value}. Keep the inventory in agreement."
     elif kind == "tag" and re.match(r"^[A-Z0-9_]+_JAVA_OPTS=", l):
         lines[i] = re.sub(r"(-Dhttp\.agent=)([A-Za-z0-9_.-]+)/\S+",
                           lambda m: f"{m.group(1)}{m.group(2)}/{value}"

@@ -78,12 +78,22 @@ PY
 grep -qx 'COLLECTORY_IMAGE=alpine:6.3.1' "$tmp/cd/.env" || fail "COLLECTORY_IMAGE line not written: $(grep IMAGE "$tmp/cd/.env")"
 pass "the .env after the edit has the JAVA_OPTS of a fresh render at the new version (http.agent moved, ala_hub's did not)"
 [ "$(stat -c %a "$tmp/cd/.env")" = "$(stat -c %a "$tmp/env-a")" ] || fail ".env mode changed"
+# A second change (the revert of a try, as on the CI) rewrites the same lines, comment too.
+bash "$SCRIPT" --compose-dir "$tmp/cd" --env COLLECTORY_IMAGE --kind tag --no-pull --timeout 60 \
+  collectory_version=6.3.2 >/dev/null 2>&1 || true
+[ "$(grep -c '^COLLECTORY_IMAGE=' "$tmp/cd/.env")" = 1 ] && grep -qx 'COLLECTORY_IMAGE=alpine:6.3.2' "$tmp/cd/.env" ||
+  fail "second change: $(grep IMAGE "$tmp/cd/.env")"
+[ "$(grep -c '^# set-service-version.sh: ' "$tmp/cd/.env")" = 1 ] &&
+  grep -q '^# set-service-version.sh: collectory_version=6.3.2\.' "$tmp/cd/.env" ||
+  fail "second change left a stale comment: $(grep '^# set-service' "$tmp/cd/.env")"
+pass "a second change rewrites the image line and its comment, without adding new ones"
 (cd "$tmp/cd" && docker compose down -v >/dev/null 2>&1) || true
 
 # ---------------------------------------------------------------- 2. Docker fixture
 write() {  # default tag of a
-  cat >"$tmp/cd/docker-compose.yml" <<YML
-name: $proj
+  # Services in an included file, as the rendered project has them.
+  printf 'name: %s\ninclude:\n  - ./services.yml\n' "$proj" >"$tmp/cd/docker-compose.yml"
+  cat >"$tmp/cd/services.yml" <<YML
 services:
   a:
     image: \${A_SVC_IMAGE:-alpine:$1}
@@ -94,6 +104,10 @@ services:
     image: alpine:3.20
     command: ["sleep", "3600"]
     stop_grace_period: 1s
+    # As la_pipelines: a variable in an included file's network list does not pass
+    # config --no-interpolate, which failed the script on every host that runs pipelines.
+    networks:
+      - \${FIXTURE_NET:-default}
 YML
 }
 printf 'COMPOSE_PROFILES=full\nA_SVC_JAVA_OPTS=-Xmx1g -Dhttp.agent=a_svc/3.20\n' >"$tmp/cd/.env"
