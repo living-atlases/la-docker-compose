@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# MEASUREMENT SPIKE, NOT a deploy path: Ansible renders, nothing is deployed.
+# The render half of the fast deploy (scripts/bundle/fast-deploy.sh): Ansible renders,
+# nothing is deployed; la-bundle-apply.sh applies the result.
 #
 # Renders the la-compose deploy tree of every docker_compose host of an inventory into a
 # throwaway container per host (playbooks/bundle-render.yml), then captures each container's
@@ -36,7 +37,7 @@ OUT=""
 INV_ARGS=""
 EXTRA_VARS=()
 SSH_USER=""
-IMAGE=la-render-spike:local
+IMAGE=la-render:local
 KEEP=false
 EXPORT=false
 HOST_FACTS=""
@@ -96,7 +97,7 @@ done <"$OUT/hosts"
 
 while read -r _ ah; do
   docker rm -f "$ah" >/dev/null 2>&1 || true
-  docker run -d --name "$ah" --hostname "$ah" --label la-render-spike=1 "${addhosts[@]}" "$IMAGE" >/dev/null
+  docker run -d --name "$ah" --hostname "$ah" --label la-render=1 "${addhosts[@]}" "$IMAGE" >/dev/null
 done <"$OUT/hosts"
 
 # The facts the render reads from the real machines (IP, memory, CPUs): a read-only `setup`,
@@ -134,7 +135,7 @@ fi
 # the same machine (nginx_vhost writes each vhost's Gatus monitor to the '<host>.gatus' alias):
 # a host that shares a docker_compose host's ansible_host goes to that host's container, and any
 # other host to a container that does not exist, so a delegation nobody expected fails loudly
-# instead of writing to a real machine. (The first local runs of this spike, without this, wrote
+# instead of writing to a real machine. (The first local runs of this render, without this, wrote
 # those monitors to the real CI gatus host through ~/.ssh/config.)
 overlay="$OUT/render-overlay.ini"
 echo "[render_overlay]" >"$overlay"

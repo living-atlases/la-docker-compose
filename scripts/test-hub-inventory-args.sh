@@ -41,12 +41,16 @@ out=$(bash scripts/hub-inventory-args.sh "$N" "$N/lademo-inventories")
 [ -z "$out" ] || fail "no hubs: expected nothing, got: $out"
 pass "no hubs: nothing is added"
 
-# 5. every ansible-playbook invocation in the Jenkinsfile that builds inventoryArg loads
-#    them; a third copy of the block added later without the helper would drop the hubs.
+# 5. the CI loads them wherever it builds an inventory list: scripts/ci/run-playbook.sh,
+#    which every playbook stage goes through since #42, and any inventoryArg block left in
+#    the Jenkinsfile (none since the bundle spikes went, #44). A copy of the block added
+#    later without the helper would drop the hubs.
+grep -q 'scripts/hub-inventory-args.sh' scripts/ci/run-playbook.sh \
+    || fail "scripts/ci/run-playbook.sh no longer loads the hub inventories"
 blocks=$(grep -c "def inventoryArg = " Jenkinsfile || true)
 calls=$(grep -c 'def hubInventoryArg = sh(' Jenkinsfile || true)
-[ "$blocks" -ge 1 ] && [ "$calls" -eq "$blocks" ] \
+[ "$calls" -eq "$blocks" ] \
     || fail "Jenkinsfile builds inventoryArg $blocks time(s) but loads the hub inventories $calls time(s)"
-pass "Jenkinsfile: all $blocks inventoryArg blocks load the hub inventories"
+pass "CI: run-playbook.sh and all $blocks inventoryArg block(s) of the Jenkinsfile load the hub inventories"
 
 echo "ALL PASS: hub inventory args"

@@ -6,9 +6,4 @@
 # test fails until this file is lowered with it. A stage that is not listed may not grow
 # past the limit: put the shell in a script under scripts/ci/ and give it a test.
 #
-# Left: the opt-in bundle spikes (BUNDLE_SPIKE / RENDER_SPIKE), measurements that are not
-# part of a normal build, in the scripts/bundle/ area the single-applier work (#44) is
-# reshaping.
-   13 def:bundleSpike
-    8 def:runRender
-    7 def:renderSpike
+# Empty: no stage or helper is over the limit since the bundle spikes went (#44).

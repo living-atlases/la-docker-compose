@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
-# MEASUREMENT SPIKE (Jenkins stage 'Bundle spike'), NOT a deploy path: Ansible is
-# still the only way to deploy (see CLAUDE.md). This captures what a future "bundle" would
-# carry so apply.sh can time "pull + up" without Ansible in front of it.
-#
-# Captures, on a host Ansible already deployed, the rendered compose dir plus the SOURCES of
+# The capture step of the fast deploy's render (render.sh runs it inside each render
+# container; scripts/bundle/fast-deploy.sh). Captures, on a host Ansible rendered, the rendered compose dir plus the SOURCES of
 # every bind mount the compose config declares. Data stays out: logs, caches, downloads,
 # backups, anything under the system dirs (BUNDLE_SYSTEM_DIRS: /var /etc /tmp /run /proc
 # /sys /dev) and any source bigger than --max-mb.

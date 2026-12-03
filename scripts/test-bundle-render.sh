@@ -1,23 +1,16 @@
 #!/usr/bin/env bash
-# scripts/bundle/{capture,apply}.sh (bundle spike) against a shimmed `docker` and a
-# shimmed wait-for-health.sh:
+# scripts/bundle/{capture.sh,manifest.py,render.sh}, the render half of the fast deploy,
+# against a shimmed `docker` and a shimmed wait-for-health.sh:
 #   1. capture: bundles the compose dir and the small bind sources; leaves out logs, missing
 #      and oversized sources; the bundle is 0600 and nothing of its content is printed;
-#   2. apply --phase live: restores a changed file, pulls only missing images, runs up and
-#      the health wait, and prints one BUNDLE-TIMING line per step plus the total;
-#   3. apply --phase down: only `compose down`, volumes kept (no -v);
-#   4. a failed health wait fails the phase and names the step;
-#   5. no bundle: fails at restore, before touching docker;
-#   6. an unknown phase is a usage error (rc 2);
-#   7. manifest.py lists every member with a hash and never the content;
-#   8. compare-manifests.py classifies identical, content, mode and one-sided paths;
-#   9. render.sh: one container per docker_compose host, named after its ansible_host, an
+#   2. manifest.py lists every member with a hash and never the content;
+#   3. render.sh: one container per docker_compose host, named after its ansible_host, an
 #      overlay that points the host and its other aliases at it and blocks every other host
 #      (never ssh), the render with the data/volume tags skipped, a
 #      manifest per host, and the containers removed afterwards;
-#  9b. render.sh --host-facts: given facts reach the render, no host is asked;
-#  10. render.sh --export: each host's bundle (0600, root-only dir), helpers and host-state.
-#  11. no la-compose systemd task runs in a render (the container has no systemd).
+#  3b. render.sh --host-facts: given facts reach the render, no host is asked;
+#   4. render.sh --export: each host's bundle (0600, root-only dir), helpers and host-state.
+#   5. no la-compose systemd task runs in a render (the container has no systemd).
 # ~2s, no Docker, no root.
 set -eu
 cd "$(dirname "$0")/.."
@@ -80,67 +73,13 @@ grep -q "^BUNDLE-TIMING .*step=capture .*paths=2 excluded=3" "$tmp/cap.out" ||
   { cat "$tmp/cap.out" >&2; fail "capture: no or wrong BUNDLE-TIMING line"; }
 pass "capture bundles config, leaves out logs, missing and big sources, 0600, no secret printed"
 
-apply() { bash scripts/bundle/apply.sh --bundle "$tmp/out/bundle.tgz" --compose-dir "$cd_" \
-  --health-script "$tmp/health.sh" --health-budget 30 "$@" >"$tmp/apply.out" 2>&1; }
-
-# 2. live
-echo 'key=CHANGED' >"$tmp/data/app/config/app.properties"
-: >"$tmp/docker-calls"
-apply --phase live || { cat "$tmp/apply.out" >&2; fail "live: failed"; }
-grep -qx 'key=v1' "$tmp/data/app/config/app.properties" || fail "live: the bundle was not restored"
-grep -qx 'compose pull --quiet --policy missing' "$tmp/docker-calls" || fail "live: no pull --policy missing"
-grep -qx 'compose up -d --remove-orphans' "$tmp/docker-calls" || fail "live: no up"
-grep -q "^health --compose-dir $cd_ .* rounds=2" "$tmp/docker-calls" || fail "live: no health wait with the role's converge knobs"
-for s in restore pull up health total; do
-  grep -q "^BUNDLE-TIMING host=.* phase=live step=$s seconds=[0-9]" "$tmp/apply.out" || fail "live: no timing for $s"
-done
-pass "live restores, pulls only missing images, runs up and the health wait, times each step"
-
-# 3. down
-: >"$tmp/docker-calls"
-apply --phase down || { cat "$tmp/apply.out" >&2; fail "down: failed"; }
-[ "$(cat "$tmp/docker-calls")" = 'compose down --remove-orphans --timeout 120' ] ||
-  fail "down: unexpected docker calls: $(tr '\n' ';' <"$tmp/docker-calls")"
-pass "down only stops the stack, gracefully, and keeps the volumes"
-
-# 4. health fails
-: >"$tmp/docker-calls"
-rc=0; HEALTH_RC=1 apply --phase cold || rc=$?
-[ "$rc" -ne 0 ] || fail "cold: a failed health wait did not fail the phase"
-grep -q "^BUNDLE-FAILED .*phase=cold step=health rc=1" "$tmp/apply.out" || fail "cold: the failed step is not named"
-grep -q "phase=cold step=total" "$tmp/apply.out" || fail "cold: no total on failure"
-pass "a failed health wait fails the phase and names the step"
-
-# 5. no bundle
-: >"$tmp/docker-calls"
-rc=0; bash scripts/bundle/apply.sh --phase live --bundle "$tmp/nope.tgz" --health-script "$tmp/health.sh" \
-  >"$tmp/apply.out" 2>&1 || rc=$?
-[ "$rc" -ne 0 ] && grep -q "step=restore" "$tmp/apply.out" || fail "no bundle: did not fail at restore"
-[ ! -s "$tmp/docker-calls" ] || fail "no bundle: docker was still called"
-pass "without a bundle the phase fails at restore, before any docker call"
-
-# 6. usage
-rc=0; bash scripts/bundle/apply.sh --phase nope >/dev/null 2>&1 || rc=$?
-[ "$rc" -eq 2 ] || fail "unknown phase: rc $rc, want 2"
-pass "an unknown phase is a usage error"
-
-# 7. manifest
+# 2. manifest
 python3 scripts/bundle/manifest.py "$tmp/out/bundle.tgz" >"$tmp/m1" || fail "manifest: failed"
 grep -qP "^\Q$cd_\E/\.env\t[0-9a-f]{16}\t0o" "$tmp/m1" || fail "manifest: no hashed .env row"
 grep -q do-not-print "$tmp/m1" && fail "manifest: printed a secret"
 pass "manifest lists members by hash, never by content"
 
-# 8. compare
-printf '/a\th1\t0o644\tu:u\n/b\th2\t0o644\tu:u\n/c\th3\t0o644\tu:u\n/r\th4\t0o644\tu:u\n' >"$tmp/r.m"
-printf '/a\th1\t0o644\tu:u\n/b\tXX\t0o644\tu:u\n/c\th3\t0o640\tu:u\n/h\th5\t0o644\tu:u\n' >"$tmp/h.m"
-out=$(python3 scripts/bundle/compare-manifests.py "$tmp/r.m" "$tmp/h.m" --label t)
-echo "$out" | grep -q "BUNDLE-COMPARE t render=4 host=4 identical=1 content-diff=1 perm-diff=1 only-host=1 only-render=1" ||
-  fail "compare: wrong counts: $(echo "$out" | head -1)"
-{ echo "$out" | grep -q "content-diff /b" && echo "$out" | grep -q "perm-diff /c render=0o644/u:u host=0o640/u:u"; } ||
-  fail "compare: paths not listed"
-pass "compare-manifests classifies identical, content, mode and one-sided paths"
-
-# 9. render.sh
+# 3. render.sh
 : >"$tmp/docker-calls"
 cat >"$tmp/bin/ansible-inventory" <<'INV'
 #!/bin/sh
@@ -198,7 +137,7 @@ grep -q "BUNDLE-TIMING host=all step=render seconds=[0-9]* rc=0" "$tmp/render.ou
 { grep -q "^rm -f vm-1" "$tmp/docker-calls" && grep -q "^rm -f vm-2" "$tmp/docker-calls"; } || fail "render: containers left behind"
 pass "render.sh renders each docker_compose host in its own container and cleans up"
 
-# 9b. render.sh --host-facts: the given facts reach the render, no host is asked over ssh.
+# 3b. render.sh --host-facts: the given facts reach the render, no host is asked over ssh.
 : >"$tmp/docker-calls"
 echo '{"h1.docker_compose": {"default_ipv4": {"address": "10.9.9.1"}, "memtotal_mb": 8192, "processor_vcpus": 2, "processor_count": 2},
        "*": {"default_ipv4": {"address": "10.9.9.2"}, "memtotal_mb": 4096, "processor_vcpus": 1, "processor_count": 1}}' >"$tmp/facts.json"
@@ -214,7 +153,7 @@ echo '{"h1.docker_compose": {"default_ipv4": {"address": "10.9.9.1"}, "memtotal_
 grep -q "no entry for h2.docker_compose" "$tmp/render-p.out" || fail "render --host-facts: the missing host is not named"
 pass "render.sh --host-facts uses the given facts and asks no host"
 
-# 10. render.sh --export: per inventory host, the bundle (0600, root-only dir), excluded.txt,
+# 4. render.sh --export: per inventory host, the bundle (0600, root-only dir), excluded.txt,
 # the helper scripts and the host-state allowlist (only "#Ansible:" cron jobs, only the
 # sysctl.d files the image did not have).
 cat >"$tmp/bin/docker" <<DK
@@ -245,7 +184,7 @@ grep -q "vm-2:/var/cache/la-bundle/bundle.tgz" "$e/bundle.tgz" || fail "export: 
   fail "export: the sysctl allowlist is wrong: $(ls "$e/host-state/sysctl.d")"
 pass "render.sh --export writes each host's bundle, helpers and host-state allowlist, root-only"
 
-# 11. The render container has no systemd: every systemd/service task of la-compose is gated by
+# 5. The render container has no systemd: every systemd/service task of la-compose is gated by
 # la_compose_render_only, on the task or on an enclosing block (autoheal's timer was not).
 python3 - roles/la-compose/tasks <<'PY' || fail "render: a systemd task runs in a bundle render"
 import glob, os, sys, yaml

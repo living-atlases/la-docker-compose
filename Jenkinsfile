@@ -69,13 +69,6 @@ def reportDeployWarnings(String file) {
     unstable("Deploy warnings (the deploy went on without these):\n" + lines.join('\n'))
 }
 
-// ----- Render spike (opt-in via RENDER_SPIKE) -----
-// Can Ansible render a portal without deploying it? Renders every docker_compose host into a
-// throwaway container on the agent (scripts/bundle/render.sh + playbooks/bundle-render.yml),
-// captures each deployed host's bundle, and compares the two by path and hash only
-// (manifest.py, compare-manifests.py): the bundles hold secrets and never leave their machine.
-// The render's inventory and extra vars: the same inventories and skip list the deploy uses,
-// so the rendered .bundle-meta.json carries the deploy's knobs.
 // Temporary spatial test overrides (build parameters SPATIAL_HUB_VERSION / SPATIAL_SERVICE_VERSION /
 // SPATIAL_SERVICE_BS5): deploy a spatial-hub / spatial-service image tag that is not the inventory's
 // (only the image tag: spatial_*_version must stay a real version, the roles compare it with version())
@@ -112,150 +105,6 @@ def topologyExtraVars() {
     return v
 }
 
-def renderArgs() {
-    def inventoryArg = "-i ${env.INVENTORY_DIR}/lademo-inventory.ini"
-    if (fileExists("${env.INVENTORY_DIR}/lademo-local-extras.ini")) {
-        inventoryArg += " -i ${env.INVENTORY_DIR}/lademo-local-extras.ini"
-    }
-    if (fileExists("${env.INVENTORY_DIR}/lademo-local-passwords.ini")) {
-        inventoryArg += " -i ${env.INVENTORY_DIR}/lademo-local-passwords.ini"
-    }
-    def hubInventoryArg = sh(returnStdout: true,
-        script: "bash '${env.WORKSPACE}/scripts/hub-inventory-args.sh' '${env.INVENTORY_PARENT_DIR}' '${env.INVENTORY_DIR}'").trim()
-    if (hubInventoryArg) { inventoryArg += " " + hubInventoryArg }
-    def skipList = []
-    if (params.SKIP_SERVICES?.trim()) { skipList += params.SKIP_SERVICES.tokenize(',') }
-    if (env.TOPOLOGY_SKIP_SERVICES?.trim()) { skipList += env.TOPOLOGY_SKIP_SERVICES.tokenize(',') }
-    skipList = skipList.collect { it.trim() }.findAll { it }.unique()
-    def extraVars = groovy.json.JsonOutput.toJson([auto_deploy: false, skip_services: skipList] + spatialOverrideVars() + topologyExtraVars())
-    return [inventoryArg: inventoryArg, extraVars: extraVars]
-}
-
-def runRender(String out, String more) {
-    def a = renderArgs()
-    sh """
-        set -eu
-        rm -rf "${out}"
-        export PATH="${env.VENV_DIR}/bin:\$PATH"
-        export ANSIBLE_ROLES_PATH="${env.WORKSPACE}/ala-install/ansible/roles:${env.WORKSPACE}/roles"
-        export ANSIBLE_HOST_KEY_CHECKING=False ANSIBLE_STDOUT_CALLBACK=yaml
-        export ANSIBLE_CALLBACKS_ENABLED=ansible.posix.profile_tasks,ansible.posix.timer
-        bash scripts/bundle/render.sh --out "${out}" --image la-render-spike:ci \
-            --inventory-args "${a.inventoryArg}" --extra-vars '${a.extraVars}' ${more}
-    """
-}
-
-def renderSpike() {
-    def hosts = env.TARGET_HOSTS.trim().split(/\s+/)
-    def ssh = 'ssh -o BatchMode=yes -o StrictHostKeyChecking=no'
-    def out = "${env.WORKSPACE}/bundle-render"
-    runRender(out, '')
-    for (h in hosts) {
-        sh """
-            set -eu
-            ${ssh} ${h} 'mkdir -p /tmp/la-bundle-spike'
-            scp -o BatchMode=yes -o StrictHostKeyChecking=no \
-                "${env.WORKSPACE}/scripts/bundle/capture.sh" "${env.WORKSPACE}/scripts/bundle/manifest.py" ${h}:/tmp/la-bundle-spike/
-            ${ssh} ${h} 'sudo bash /tmp/la-bundle-spike/capture.sh' | sed 's/host=\\([^ ]*\\)/host=\\1(deployed)/'
-            ${ssh} ${h} 'sudo python3 /tmp/la-bundle-spike/manifest.py /var/cache/la-bundle/bundle.tgz' > "${out}/${h}.host.manifest"
-            python3 scripts/bundle/compare-manifests.py "${out}/${h}.render.manifest" "${out}/${h}.host.manifest" --label ${h}
-        """
-    }
-}
-
-// ----- Apply spike (opt-in via APPLY_SPIKE) -----
-// The applier on the stack Ansible just deployed: render + export every host's bundle on the
-// agent, then scripts/bundle/apply-spike.sh: a converge apply, a no-change apply (nothing
-// restarted, no running container replaced), a controlled config change on the first host (only its service
-// restarts) and the revert. Then the total-green gate. The exported bundles hold secrets: they
-// are deleted whatever happens, and never archived.
-def applySpike() {
-    assertDisposableHosts(env.TARGET_HOSTS, env.CLEAN_HOSTS_ALLOW_REGEX)
-    def out = "${env.WORKSPACE}/bundle-apply"
-    def spikeError = null
-    try {
-        runRender(out, '--export')
-        sh "bash scripts/bundle/apply-spike.sh --out '${out}'"
-    } catch (e) {
-        // The gate below runs anyway: a broken expectation must not hide the stack's health (#446).
-        spikeError = e
-    } finally {
-        sh "rm -rf '${out}/export'"
-    }
-    gatusGate(label: 'Gatus total-green gate (after the bundle apply)', args: '--blocking --all-endpoints --timeout 420',
-        log: 'gatus-apply-gate.log', blocking: false,
-        failed: 'GATE-FAILED: Gatus reports unhealthy endpoints after the bundle apply - see the log above.',
-        ok: 'Gatus total green after the bundle apply.')
-    if (spikeError) { throw spikeError }
-}
-
-// ----- Bundle spike (opt-in via BUNDLE_SPIKE) -----
-// A MEASUREMENT, not a deploy path: what does a deploy cost once Ansible is out of the
-// critical path? Captures a bundle on each host from the stack Ansible just deployed
-// (never an older one: restoring a stale .env would silently revert the build), then
-//   live: restore + pull --policy missing + up + health, all hosts in parallel
-//         = the floor of a redeploy with nothing to change;
-//   down: compose down on ALL hosts (volumes and /data kept), then
-//   cold: the same as live on the stopped stack, all hosts in parallel
-//         = the floor of a new portal, minus the init steps (db, solr, cas, apikeys,
-//           geoserver) an empty volume still needs: those are Ansible-only until
-//           they become init containers (phase 2); take their cost from profile_tasks.
-// The bundle holds secrets: it stays on the host (root, 0600) and is never archived.
-// Ends with the Deep checks gate, report-only, so the next build finds a green stack.
-def bundleSpike() {
-    def hosts = env.TARGET_HOSTS.trim().split(/\s+/)
-    def ssh = 'ssh -o BatchMode=yes -o StrictHostKeyChecking=no'
-    def remoteDir = '/tmp/la-bundle-spike'
-    for (h in hosts) {
-        sh """
-            set -eu
-            ${ssh} ${h} 'mkdir -p ${remoteDir}'
-            scp -o BatchMode=yes -o StrictHostKeyChecking=no \
-                "${env.WORKSPACE}/scripts/bundle/capture.sh" "${env.WORKSPACE}/scripts/bundle/apply.sh" \
-                "${env.WORKSPACE}/scripts/wait-for-health.sh" ${h}:${remoteDir}/
-        """
-    }
-    // No `ssh ... bash -s`: a compose command that reads stdin would eat the script.
-    for (ph in [['capture', 'capture.sh'], ['live', 'apply.sh --phase live'],
-                  ['down', 'apply.sh --phase down'], ['cold', 'apply.sh --phase cold']]) {
-        def phase = ph[0]
-        def cmd = ph[1]
-        def t0 = sh(returnStdout: true, script: 'date +%s').trim()
-        def branches = [:]
-        for (h in hosts) {
-            def targetHost = h
-            branches[targetHost] = {
-                catchError(buildResult: 'UNSTABLE', stageResult: 'UNSTABLE') {
-                    sh "${ssh} ${targetHost} 'sudo bash ${remoteDir}/${cmd}'"
-                }
-            }
-        }
-        parallel branches
-        sh "echo \"BUNDLE-TIMING host=all phase=${phase} step=wall seconds=\$(( \$(date +%s) - ${t0} ))\""
-    }
-
-    // Deep checks, report-only: the stack must be left as green as it came.
-    def verdict = ''
-    for (h in hosts) {
-        def targetHost = h
-        sh(returnStatus: true, script: """
-            set -u
-            bash "${env.WORKSPACE}/scripts/verify-deployment.sh" \
-                --target ${targetHost} --blocking --timeout 420 \
-                > "${env.WORKSPACE}/gatus-bundle-gate.log" 2>&1 || true
-            cat "${env.WORKSPACE}/gatus-bundle-gate.log"
-        """)
-        def log = readFile("${env.WORKSPACE}/gatus-bundle-gate.log")
-        if (log.contains('GATE-PASSED:')) { verdict = 'PASSED'; break }
-        if (log.contains('GATE-FAILED:')) { verdict = 'FAILED'; break }
-    }
-    if (verdict != 'PASSED') {
-        unstable("Bundle spike: the Deep checks gate after the cold start is ${verdict ?: 'NOT-RUN'} - see the log above.")
-    } else {
-        echo "Bundle spike: Deep checks green after the cold start."
-    }
-}
-
 // The body of the 'E2E Spatial (Playwright)' stage lives here: the pipeline {} block is
 // compiled into one JVM method and was already at the 64 KB limit ("Method too large").
 // Credentials: the same CAS admin ones Cypress reads from the inventory's local-passwords.ini
@@ -275,7 +124,7 @@ def spatialPlaywrightSh() {
     sh "bash scripts/ci/spatial-playwright.sh '${params.E2E_SPATIAL_REF}' '${env.TARGET_HOSTS.tokenize()[0]}'"
 }
 
-// Trivy scan stage body, outside pipeline{} like renderSpike(): the declarative block sits
+// Trivy scan stage body, outside pipeline{} like the other long stage bodies: the declarative block sits
 // at the JVM 64 KB method limit (#479: "Method too large" when it was inline).
 def trivyScan() {
     def hosts = env.TARGET_HOSTS.trim().split(/\s+/)
@@ -544,21 +393,6 @@ pipeline {
             defaultValue: false,
             description: 'EXPERIMENT (never fails the build): on a data-less stack, settle whether biocache-hub\'s cold-start 500 on /occurrences/search needs DATA or is just an initialisation defect a restart clears. Restarts biocache-hub once and prints a verdict. Only meaningful with RUN_AIRFLOW_INGEST=false on a CLEAN_MACHINE build — it refuses to run against an index that already holds records. See gh-8.'
         )
-        booleanParam(
-            name: 'BUNDLE_SPIKE',
-            defaultValue: false,
-            description: 'MEASUREMENT (never fails the build, at most UNSTABLE): on the stack already deployed, capture a bundle (rendered compose dir + config bind sources) and time applying it without Ansible: live (restore, pull, up, health = redeploy floor), then down + cold (= new-portal floor, without the init steps). Prints BUNDLE-TIMING lines. Without FORCE_REDEPLOY it neither cleans nor redeploys: it runs against the stack the previous build left.'
-        )
-        booleanParam(
-            name: 'APPLY_SPIKE',
-            defaultValue: false,
-            description: 'Apply spike (never fails the build, at most UNSTABLE): render and export every host\'s bundle on the agent, then apply it WITHOUT Ansible (scripts/bundle/la-bundle-apply.sh) to the running stack: a no-change apply (no restart, no container replaced), a controlled config change on the first host (only its service restarts) and the revert, then the total-green gate. Prints BUNDLE-TIMING lines. Without FORCE_REDEPLOY it neither cleans nor redeploys.'
-        )
-        booleanParam(
-            name: 'RENDER_SPIKE',
-            defaultValue: false,
-            description: 'MEASUREMENT (never fails the build, at most UNSTABLE): render every docker_compose host into a throwaway container on the agent (playbooks/bundle-render.yml, no deploy, the real hosts are only read), then compare, by path and hash only, each rendered bundle with the one captured from the deployed host. Prints BUNDLE-TIMING and BUNDLE-COMPARE lines. Without FORCE_REDEPLOY it neither cleans nor redeploys.'
-        )
     }
 
     stages {
@@ -616,9 +450,7 @@ pipeline {
             // Never wipe in ingest-only mode (RUN_AIRFLOW_INGEST without FORCE_REDEPLOY), even if
             // CLEAN_MACHINE is left at its default true — the intent there is to test the ingest
             // against the live stack, not to destroy it.
-            // Same for a bundle-spike-only run (BUNDLE_SPIKE without FORCE_REDEPLOY): it measures
-            // the stack the previous build left.
-            when { expression { (params.CLEAN_MACHINE || params.ONLY_CLEAN) && !(params.RUN_AIRFLOW_INGEST && !params.FORCE_REDEPLOY) && !((params.BUNDLE_SPIKE || params.RENDER_SPIKE || params.APPLY_SPIKE) && !params.FORCE_REDEPLOY) } }
+            when { expression { (params.CLEAN_MACHINE || params.ONLY_CLEAN) && !(params.RUN_AIRFLOW_INGEST && !params.FORCE_REDEPLOY) } }
             steps {
                 script {
                     assertDisposableHosts(env.TARGET_HOSTS, env.CLEAN_HOSTS_ALLOW_REGEX)
@@ -725,10 +557,6 @@ pipeline {
                     if (params.RUN_AIRFLOW_INGEST && !params.FORCE_REDEPLOY) {
                         env.DO_REDEPLOY = 'false'
                         echo 'Ingest-only run (RUN_AIRFLOW_INGEST, no FORCE_REDEPLOY): skipping redeploy + docker cleanup.'
-                    } else if ((params.BUNDLE_SPIKE || params.RENDER_SPIKE || params.APPLY_SPIKE) && !params.FORCE_REDEPLOY) {
-                        // Same guard, same reason: measure the running stack, never wipe it first.
-                        env.DO_REDEPLOY = 'false'
-                        echo 'Spike-only run (BUNDLE_SPIKE/RENDER_SPIKE/APPLY_SPIKE, no FORCE_REDEPLOY): skipping redeploy + docker cleanup.'
                     } else if (params.FORCE_REDEPLOY || (isManual && !isCron)) {
                         env.DO_REDEPLOY = 'true'
                         echo 'Force or Manual redeploy detected.'
@@ -1175,43 +1003,6 @@ pipeline {
         stage('Trivy scan') {
             when { expression { params.RUN_TRIVY && env.DO_REDEPLOY == 'true' && params.AUTO_DEPLOY && !params.ONLY_CLEAN } }
             steps { script { trivyScan(); caDistrustCheck() } }
-        }
-
-        // See renderSpike() above the pipeline.
-        stage('Render spike') {
-            when { expression { params.RENDER_SPIKE && params.AUTO_DEPLOY && !params.ONLY_CLEAN } }
-            options { timeout(time: 90, unit: 'MINUTES') }
-            steps {
-                script {
-                    catchError(buildResult: 'UNSTABLE', stageResult: 'UNSTABLE') {
-                        renderSpike()
-                    }
-                }
-            }
-        }
-
-        // See applySpike() above the pipeline. Before the bundle spike, which takes the stack down.
-        stage('Apply spike') {
-            when { expression { params.APPLY_SPIKE && params.AUTO_DEPLOY && !params.ONLY_CLEAN } }
-            options { timeout(time: 120, unit: 'MINUTES') }
-            steps {
-                script {
-                    catchError(buildResult: 'UNSTABLE', stageResult: 'UNSTABLE') {
-                        applySpike()
-                    }
-                }
-            }
-        }
-
-        // See bundleSpike() above the pipeline.
-        stage('Bundle spike') {
-            when { expression { params.BUNDLE_SPIKE && params.AUTO_DEPLOY && !params.ONLY_CLEAN } }
-            options { timeout(time: 150, unit: 'MINUTES') }
-            steps {
-                script {
-                    bundleSpike()
-                }
-            }
         }
     }
 
