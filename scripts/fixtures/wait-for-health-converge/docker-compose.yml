@@ -11,6 +11,8 @@
 # before. That is the case the gate could never reach: timeout(1) killed the script
 # during round 1.
 #
+# The boot line on stdout is what the gate must show before each converge restart (#21).
+#
 # `$$` is a literal `$` after compose interpolation.
 ---
 services:
@@ -24,6 +26,8 @@ services:
         trap 'exit 0' TERM
         n=$$(cat /tmp/boots 2>/dev/null || echo 0)
         echo $$((n + 1)) > /tmp/boots
+        echo "fixture boot $$((n + 1)), not ready until boot 3"
+        echo "ERROR fixture: dependency missing at boot $$((n + 1))"
         while true; do sleep 1 & wait $$!; done
     healthcheck:
       test: ["CMD-SHELL", "[ \"$$(cat /tmp/boots 2>/dev/null || echo 0)\" -ge 3 ]"]
@@ -34,3 +38,8 @@ services:
     # Keep restarts snappy: without this each `compose restart` costs the default 10s
     # SIGKILL grace period and the test spends more time stopping than converging.
     stop_grace_period: 2s
+  # A readiness gate like the real wait-for-* ones: prints its verdict and exits 0.
+  wait-for-fixture:
+    image: alpine:3.20
+    container_name: la_test_wait_for_fixture
+    command: ["sh", "-c", "echo 'wait-for-fixture: dependency ready (HTTP 200) after 1 tries'"]

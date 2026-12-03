@@ -15,6 +15,7 @@
 # The fix makes both budgets derive from the same three role variables and injects the
 # two converge knobs into the script's environment. Four cases:
 #   1. a service that only heals in converge round 2 is accepted by the gate
+#   1b. each converge restart is preceded by the logs of the boot it replaces (#21)
 #   2. CONVERGE_ROUNDS=1 fails it -- proving the knobs come from the environment and
 #      are not falling back to the script's own defaults
 #   3a. wrapped in the OLD budget (blind to the converge rounds), the gate dies rc=124
@@ -101,11 +102,33 @@ rc=0
 # round-1 restart was still booting when the round ended, so the service read 'starting',
 # round 2 found nothing 'unhealthy' to restart and the gate gave up one restart short.
 CONVERGE_ROUNDS=2 CONVERGE_TIMEOUT=12 CONVERGE_SETTLE_WAITS=2 \
-    bash "$GATE" --compose-dir "$WORK_DIR" --timeout 6 --check-interval 2 $VERBOSE || rc=$?
+    bash "$GATE" --compose-dir "$WORK_DIR" --timeout 6 --check-interval 2 $VERBOSE \
+    >"$WORK_DIR/case1.log" 2>&1 || rc=$?
+[[ -n "$VERBOSE" ]] && cat "$WORK_DIR/case1.log"
 if [[ $rc -eq 0 ]]; then
     pass "gate converged and returned 0"
 else
     fail "gate returned rc=$rc, expected 0 (converge round 2 did not complete)"
+    tail -30 "$WORK_DIR/case1.log"
+    failures=$((failures + 1))
+fi
+
+# --- Case 1b: a converge restart shows what it restarts (#21) ---------------------
+# A restart clears the state that made the service unhealthy, and with CLEAN_MACHINE the
+# next build wipes the container as well, so the logs from before the restart are the
+# only record of the missing dependency. Build #568 restarted biocache-hub once and left
+# nothing to say why. The run of case 1 must show, before each restart, the service's
+# own log: the fixture prints its boot number.
+info "Case 1b: each converge restart is preceded by the service's logs"
+if grep -q 'Before converge restart: heals-on-second-restart' "$WORK_DIR/case1.log" \
+   && grep -q 'fixture boot 1, not ready until boot 3' "$WORK_DIR/case1.log" \
+   && grep -q 'fixture boot 2, not ready until boot 3' "$WORK_DIR/case1.log" \
+   && grep -q 'ERROR fixture: dependency missing at boot 1' "$WORK_DIR/case1.log" \
+   && grep -q 'wait-for-fixture: dependency ready' "$WORK_DIR/case1.log"; then
+    pass "both restarts are preceded by the gates' verdicts and the logs and errors of the boot they replace"
+else
+    fail "no logs before the converge restarts; the cause of a restart is lost with the container"
+    grep -n 'Converge round\|Before converge\|fixture boot' "$WORK_DIR/case1.log" || true
     failures=$((failures + 1))
 fi
 

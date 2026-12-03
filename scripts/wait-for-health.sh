@@ -518,6 +518,46 @@ CONVERGE_TIMEOUT="${CONVERGE_TIMEOUT:-900}"
 # permanently 'starting' — a crash loop too slow to trip CRASHLOOP_RESTARTS, say — still
 # terminates the gate instead of parking the deploy indefinitely.
 CONVERGE_SETTLE_WAITS="${CONVERGE_SETTLE_WAITS:-2}"
+# Log lines shown per service before a converge restart (#21). A restart clears the
+# state that made the service unhealthy, and the next CLEAN_MACHINE build wipes the
+# container, so this is the only record of which dependency was missing.
+CONVERGE_LOG_TAIL="${CONVERGE_LOG_TAIL:-60}"
+
+# Errors shown per service: the first ones of its whole log, where a boot-time failure
+# sits. By restart time the tail is usually the health probe's own failed requests.
+CONVERGE_LOG_ERRORS="${CONVERGE_LOG_ERRORS:-20}"
+
+# What the services said before they are restarted, indented under a header: the result
+# of each readiness gate on this host (wait-for-*: ready, or gave up), then per service
+# the last health probe, the first errors of its log and the tail. Never fails the gate.
+show_before_restart() {
+    local compose="$COMPOSE_DIR/docker-compose.yml" svc cid probe gates
+    gates=$(docker compose -f "$compose" ps -a --services 2>/dev/null | grep '^wait-for-' || true)
+    if [[ -n "$gates" ]]; then
+        echo "    --- Readiness gates on this host (last line of each) ---"
+        while read -r svc; do
+            docker compose -f "$compose" logs --no-color --tail 1 "$svc" 2>&1 | sed 's/^/      /' || true
+        done <<< "$gates"
+    fi
+    for svc in "$@"; do
+        echo "    --- Before converge restart: $svc (last health probe, first ${CONVERGE_LOG_ERRORS} errors, last ${CONVERGE_LOG_TAIL} log lines) ---"
+        cid=$(docker compose -f "$compose" ps -q "$svc" 2>/dev/null | head -1 || true)
+        if [[ -n "$cid" ]]; then
+            # Docker keeps the last few probes, newest last; keep the newest, on one line.
+            probe=$(docker inspect --format \
+                '{{with .State.Health}}{{range .Log}}@@exit {{.ExitCode}}: {{.Output}}{{end}}{{end}}' \
+                "$cid" 2>/dev/null | tr '\n' ' ' | awk -F'@@' '{print $NF}' | cut -c1-300 || true)
+            echo "    last health probe: ${probe:-(none recorded)}"
+        fi
+        echo "    first errors:"
+        docker compose -f "$compose" logs --no-color "$svc" 2>&1 \
+            | grep -m "$CONVERGE_LOG_ERRORS" -E 'ERROR|Exception|Caused by|FATAL' \
+            | cut -c1-400 | sed 's/^/      /' || true
+        echo "    last lines:"
+        docker compose -f "$compose" logs --no-color --tail "$CONVERGE_LOG_TAIL" "$svc" 2>&1 \
+            | sed 's/^/      /' || true
+    done
+}
 
 converge_unhealthy() {
     local services="$1"
@@ -546,6 +586,8 @@ converge_unhealthy() {
         if [[ -n "$to_restart" ]]; then
             round=$((round + 1))
             log_warn "Converge round ${round}/${CONVERGE_ROUNDS}: restarting unhealthy ->${to_restart}"
+            # shellcheck disable=SC2086  # one argument per service, on purpose
+            show_before_restart $to_restart
             # shellcheck disable=SC2086
             docker compose -f "$COMPOSE_DIR/docker-compose.yml" restart $to_restart 2>&1 | sed 's/^/    /' || true
         elif [[ $starting_left -gt 0 && $settle -lt $CONVERGE_SETTLE_WAITS ]]; then
