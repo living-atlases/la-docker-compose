@@ -63,6 +63,12 @@ GROOVY
 
 if out=$("$JAVA_CMD" -cp "$JAR" groovy.ui.GroovyMain "$SRC/ParseCheck.groovy" "$TARGET" 2>&1); then
   printf '%s\n' "$out"
+elif grep -q 'Unsupported class file major version' <<<"$out"; then
+  # Only an older JDK was looked for above; when there is none (the Jenkins agent has a
+  # Groovy 3 jar and only Java 21) the jar cannot run at all. That says nothing about the
+  # Jenkinsfile, so it is the same skip as no jar or no java.
+  echo "WARNING: $JAR cannot run on $JAVA_CMD ($(grep -o 'Unsupported class file major version [0-9]*' <<<"$out" | head -1));" >&2
+  echo "         skipping the Jenkinsfile parse check. Use Groovy 4+ or a JDK up to 17 (JAVA_CMD)." >&2
 else
   echo "PARSE FAILED: $TARGET" >&2
   printf '%s\n' "$out" >&2

@@ -94,6 +94,12 @@ GROOVY
 } > "$WORK/Test.groovy"
 
 OUT="$("$JAVA_CMD" -cp "$JAR" groovy.ui.GroovyMain "$WORK/Test.groovy" 2>&1)" || {
+  # Groovy 3 on Java 21+ (the Jenkins agent): the jar cannot run at all, which says nothing
+  # about the helper. Same skip as no jar or no java, as in scripts/check-jenkinsfile.sh.
+  if grep -q 'Unsupported class file major version' <<<"$OUT"; then
+    echo "WARNING: $JAR cannot run on $JAVA_CMD; skipping (see scripts/check-jenkinsfile.sh)." >&2
+    exit 0
+  fi
   fail "the helper did not run:"; printf '%s\n' "$OUT" >&2; exit 1; }
 
 while IFS= read -r line; do
