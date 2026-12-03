@@ -561,6 +561,14 @@
         "scripts/test-ci-*.sh"
       ],
       "run": "bash scripts/run-tests.sh 'ci-*' jenkinsfile-inline-shell"
+    },
+    {
+      "match": [
+        "playbooks/roles/nginx_vhost/templates/nginx_vhost_call.j2",
+        "playbooks/roles/nginx_vhost/tasks/main.yml",
+        "scripts/test-nginx-vhost-render.sh"
+      ],
+      "run": "bash scripts/test-nginx-vhost-render.sh"
     }
   ],
   "ignore": [
