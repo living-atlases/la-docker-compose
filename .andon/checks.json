@@ -354,11 +354,11 @@
     },
     {
       "match": [
-        "scripts/experiments/measure-replica-failover.sh",
+        "scripts/replicas/measure-replica-failover.sh",
         "roles/la-compose/templates/nginx-replicas.conf.j2",
         "roles/la-compose/files/la-autoheal/la-autoheal"
       ],
-      "run": "bash scripts/experiments/measure-replica-failover.sh --check"
+      "run": "bash scripts/replicas/measure-replica-failover.sh --check"
     },
     {
       "match": [

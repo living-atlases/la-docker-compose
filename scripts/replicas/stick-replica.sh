@@ -4,7 +4,7 @@
 # retira del DNS (el contenedor no para) y el unico para el que existen el drop-in de
 # nginx y la-autoheal. TASK-115 AC#4.
 #
-# Por que no sirve el banco (scripts/experiments/measure-replica-failover.sh): ese
+# Por que no sirve el banco (scripts/replicas/measure-replica-failover.sh): ese
 # levanta su PROPIO proyecto compose con nginx de juguete, pega a 127.0.0.1 y su
 # cleanup() hace `docker compose down -v` del proyecto que se le pase. Apuntarlo a un
 # portal lo destruiria. Este script, al contrario, no crea ni borra nada del portal: solo

@@ -234,7 +234,7 @@
 # This is an invariant assertion, not a heuristic — if it fires, the owner selection
 # regressed.
 # Replicating a service without the nginx drop-in makes availability WORSE than it looks:
-# measured on the bench (scripts/experiments/measure-replica-failover.sh), three replicas with
+# measured on the bench (scripts/replicas/measure-replica-failover.sh), three replicas with
 # one wedged and nginx as it is today fail 34.6% of requests, because nginx's default
 # proxy_next_upstream does not include the 5xx a wedged JVM answers. With the drop-in it is 0.
 - name: "Validate: a replicated service needs the nginx replica drop-in, on a single host"

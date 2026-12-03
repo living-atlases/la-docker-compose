@@ -11,7 +11,7 @@
 # with dynamic resolution: `resolver 127.0.0.11 valid=30s` plus a proxy_pass with a variable,
 # behind nginx_docker_internal_resolver. nginx therefore re-resolves the service name on every
 # request, and docker's embedded DNS answers with EVERY replica address, rotated. Measured with
-# scripts/experiments/measure-replica-failover.sh:
+# scripts/replicas/measure-replica-failover.sh:
 #   - 3 replicas, one wedged (container alive, answering 503), nginx as it is today: 34.1% of
 #     requests failed (736 of 2160);
 #   - the same, with these two directives: 0 of 2083.

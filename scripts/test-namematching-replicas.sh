@@ -9,7 +9,7 @@
 #   - nginx has no upstream block anywhere (nginx_load_balancing is false), only ~91 locations
 #     with dynamic resolution, so retrying another replica comes from the conf.d drop-in and
 #     nowhere else. Measured: 3 replicas with one wedged and nginx as it is today fail 34.6% of
-#     requests; with the drop-in, 0 of 2076 (scripts/experiments/measure-replica-failover.sh).
+#     requests; with the drop-in, 0 of 2076 (scripts/replicas/measure-replica-failover.sh).
 # So replicas > 1 without the drop-in must not deploy at all, and generate-compose asserts it.
 # Static, ~1s, no Docker.
 set -u

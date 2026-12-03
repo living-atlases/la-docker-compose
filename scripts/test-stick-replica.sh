@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # run-tests: docker network
-# Prueba scripts/experiments/stick-replica.sh con CONTENEEDORES DE VERDAD, pero en un
+# Prueba scripts/replicas/stick-replica.sh con CONTENEEDORES DE VERDAD, pero en un
 # proyecto compose de juguete: dos replicas sin container_name que imitan la forma del
 # servicio real (puerto de servicio 9179, admin de Dropwizard 9180, healthcheck contra
 # localhost:9180) detras de un nginx con el patron del portal y el drop-in de replicas.
@@ -17,7 +17,7 @@
 # Necesita docker y docker compose. No deja nada: trap de limpieza y --rm.
 set -u
 cd "$(dirname "$0")/.."
-SCRIPT="scripts/experiments/stick-replica.sh"
+SCRIPT="scripts/replicas/stick-replica.sh"
 P="sticktest$$"
 T=$(mktemp -d); chmod 700 "$T"
 FRONT_PORT="${FRONT_PORT:-$((19000 + ($$ % 900)))}"

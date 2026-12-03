@@ -601,7 +601,7 @@ nothing here promises more throughput; until there is a load test that says othe
 sell it as one.
 
 Measured on a throwaway compose project that reproduces the rendered nginx pattern
-(`scripts/experiments/measure-replica-failover.sh`, ~3 min, needs Docker, not in CI):
+(`scripts/replicas/measure-replica-failover.sh`, ~3 min, needs Docker, not in CI):
 
 | | requests with an error |
 | --- | --- |

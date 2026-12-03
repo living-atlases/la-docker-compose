@@ -516,7 +516,7 @@ pipeline {
                     set -eu
                     B="${BUILD_NUMBER:-0}"
                     LA_BENCH_PROJECT="labench${B}" \
-                        bash scripts/experiments/measure-replica-failover.sh \
+                        bash scripts/replicas/measure-replica-failover.sh \
                         --check "$(( 18000 + (B % 900) ))"
                 '''
             }
