@@ -10,10 +10,91 @@ edit by hand, write the notes in the annotated tag instead.
 
 ## Unreleased
 
+#### Fixes
+
+- logger-service waits for CAS before reading its OIDC discovery ([cf34ca3](https://github.com/living-atlases/la-docker-compose/commit/cf34ca364d03da8b9ba84af8140262414696053b))
+- cold start waits for CAS, biocache-service and Solr instead of restarting ([47651a1](https://github.com/living-atlases/la-docker-compose/commit/47651a106917e3113580b9c32e6433faad6e1af0))
+
+#### Tests and CI
+
+- profile-build-log.py gets a check ([792f08b](https://github.com/living-atlases/la-docker-compose/commit/792f08b7a1e7f96712b10d9be05bb9dfc012d8c4))
+- cold start waits for known dependencies instead of converge restarts ([0db7796](https://github.com/living-atlases/la-docker-compose/commit/0db7796db37f16c976027ea2902201727ebf0cc4))
+
+<a name="v1.17.0"></a>
+
+## v1.17.0 - 2026-12-03
+
+**one compose applier, the CI shell in tested scripts, and a timed hot redeploy**
+
+Validated by build #567 (la-docker-compose-tests) on this exact commit
+(13dfe60), SUCCESS in 195 min, 2026-12-03. CLEAN_MACHINE and
+FORCE_REDEPLOY on the three hosts of the default topology, with the medium
+dataset ingested, GATUS_ALL_BLOCKING=true and TEST_REDEPLOY=true.
+
+What #567 proved:
+  - Unit tests: scripts/run-tests.sh, 127 passed, 0 failed, 836 s.
+  - Replica failover bench: CHECK OK.
+  - Gatus Deep checks: GATE-PASSED (10/10)
+  - Gatus Deep + Data checks: GATE-PASSED (15/15)
+  - Gatus all endpoints: GATE-PASSED (139/139)
+  - Hot redeploy over the live stack: no data loss, no nginx downtime,
+    containers stable. Cold deploy 87m01s, hot redeploy 26m45s.
+  - JUnit: 106 passed, 0 failed.
+
+One applier (#44): roles/la-compose/files/la-compose-apply.sh is what both
+the role and the bundle's host-apply.sh run, so a deploy and a fast deploy
+apply a host the same way. The role's applier tasks run through Ansible in
+a test, and the health gate fails on compose's own error.
+
+The CI shell in scripts (#42): the inline shell of the Jenkinsfile stages
+(host wipes, agent prep, playbook runs, hot redeploy probe, e2e, gatus gate,
+trivy, CA collection) moved to scripts with tests, and a ratchet keeps new
+inline shell out. The 'Unit tests' stage is the fast lane with --docker.
+A Groovy 3 jar on Java 21 now skips the Jenkinsfile parse with a warning
+instead of failing it.
+
+The hot redeploy measured (#22): it names a reason for every container it
+recreates, and the cold and hot durations go into the build description.
+
+Not proven by #567:
+  - TEST_REDEPLOY stays off by default; #567 set it by hand.
+  - sds-static-home stays in SKIP_SERVICES and the e2e stages stay
+    non-blocking (E2E_BLOCKING=false).
+
+### Commits (18 since v1.16.1)
+
+#### Features
+
+- **ci**: the hot redeploy names its reasons and both runs are timed ([13dfe60](https://github.com/living-atlases/la-docker-compose/commit/13dfe601f67f167cc21abf714f0cbe54bb40d771))
+
+#### Fixes
+
+- **ci**: Groovy 3 on Java 21 skips the Jenkinsfile parse instead of failing it ([77dcfa3](https://github.com/living-atlases/la-docker-compose/commit/77dcfa38dd2d59317f4074cd0461613e3cdb94dd))
+- **ci**: review of the extraction: joined commands, sandbox, cleanup, fast lane ([4bc88e0](https://github.com/living-atlases/la-docker-compose/commit/4bc88e0f307af83ab8c50c7cfa9006c73675ebc3))
+
+#### Tests and CI
+
+- **airflow-overlay**: follow the deploy warnings into run-playbook.sh ([50470da](https://github.com/living-atlases/la-docker-compose/commit/50470da0cdbeb55f624712feca5fa0448d9d958b))
+- **ci**: ratchet on the inline shell each Jenkinsfile stage carries ([427a4b5](https://github.com/living-atlases/la-docker-compose/commit/427a4b5aa1fd85ea8ec2ac7eefbbd20c049cde25))
+- **apply**: run the role's applier tasks through Ansible; gate fails on compose's own error ([707a513](https://github.com/living-atlases/la-docker-compose/commit/707a513f496f555a220a1abba22cacbcf455d454))
+
 #### Documentation
 
+- **ci**: where the CI shell lives now, and the check that keeps it there ([d25c9e6](https://github.com/living-atlases/la-docker-compose/commit/d25c9e650f8b878ff57b10010972dbb02b39ef91))
+- **changelog**: v1.16.1 ([ba34a38](https://github.com/living-atlases/la-docker-compose/commit/ba34a3839b3dd9c3fc8e5ddddc52e5ce747460f2))
 - add auth, images and docs to the area label list ([cfc7d2c](https://github.com/living-atlases/la-docker-compose/commit/cfc7d2c5427722e039a9d233861a111e1ceb390d))
 - issue template and issue/label conventions for contributors ([8d647cf](https://github.com/living-atlases/la-docker-compose/commit/8d647cf282393bd9385dd6dff31387f97f35e324))
+
+#### Maintenance
+
+- **ci**: gatus gate, trivy and CA collection through on-host.sh ([2d6bd41](https://github.com/living-atlases/la-docker-compose/commit/2d6bd410d5024c1b9cf6e40f2e8f60046c24b04e))
+- **ci**: the e2e stages as scripts with tests ([eafc724](https://github.com/living-atlases/la-docker-compose/commit/eafc724a107efed2b59235871d911944be665b43))
+- **ci**: hot redeploy test as a host probe and a tested verdict ([b133d90](https://github.com/living-atlases/la-docker-compose/commit/b133d90e10a290aa54a3b65e221ecf0cb477b483))
+- **ci**: one script for the deploy's and the redeploy's playbook run ([0dc69bc](https://github.com/living-atlases/la-docker-compose/commit/0dc69bc0385471c51e0808c816fa753dc1a519dd))
+- **ci**: the agent-side prep stages as scripts with tests ([bd3a02c](https://github.com/living-atlases/la-docker-compose/commit/bd3a02c84253f64f53a68be5763955189ebb3245))
+- **ci**: the two host wipes as scripts with a test each ([b48bd5b](https://github.com/living-atlases/la-docker-compose/commit/b48bd5bbb347679109facf78c655138fb0ae7d06))
+- **ci**: 'Unit tests' stage is the fast lane with --docker ([c0013cf](https://github.com/living-atlases/la-docker-compose/commit/c0013cf10193f5395b08d40e88408b9ac3e829fd))
+- **apply**: one applier for the role and the bundle ([de0aeae](https://github.com/living-atlases/la-docker-compose/commit/de0aeae7519b6225c1740e8252bd65a684421a31))
 
 <a name="v1.16.1"></a>
 
