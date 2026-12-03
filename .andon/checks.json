@@ -569,6 +569,13 @@
         "scripts/test-nginx-vhost-render.sh"
       ],
       "run": "bash scripts/test-nginx-vhost-render.sh"
+    },
+    {
+      "match": [
+        "scripts/profile-build-log.py",
+        "scripts/test-profile-build-log.sh"
+      ],
+      "run": "bash scripts/test-profile-build-log.sh"
     }
   ],
   "ignore": [
