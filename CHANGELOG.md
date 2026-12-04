@@ -10,8 +10,49 @@ edit by hand, write the notes in the annotated tag instead.
 
 ## Unreleased
 
+Nothing yet.
+
+<a name="v1.17.1"></a>
+
+## v1.17.1 - 2026-12-04
+
+**the cold start converges without restarts**
+
+Validated by build #572 (la-docker-compose-tests) on this exact commit
+(8da0114), SUCCESS in 169 min, 2026-12-04. CLEAN_MACHINE and
+FORCE_REDEPLOY on the three hosts of the default topology, with the medium
+dataset ingested, GATUS_ALL_BLOCKING=true and TEST_REDEPLOY=true.
+
+What #572 proved:
+  - Unit tests: scripts/run-tests.sh, 129 passed, 0 failed, 970 s.
+  - Replica failover bench: CHECK OK.
+  - Gatus Deep checks: GATE-PASSED (10/10)
+  - Gatus Deep + Data checks: GATE-PASSED (15/15)
+  - Gatus all endpoints: GATE-PASSED (139/139)
+  - Hot redeploy over the live stack: no data loss, no nginx downtime,
+    containers stable. Cold deploy 47m47s, hot redeploy 30m07s.
+  - JUnit: 106 passed, 0 failed.
+
+Cold start without converge restarts (#21): the services that used to
+need a restart now wait for what they cache at boot. biocache-service waits
+for its Solr collection (created before `up`); collectory, bie-hub and
+biocache-hub wait for biocache-service's i18n bundle; data-quality,
+spatial-hub, logger and collectory wait for CAS. #572 needed no converge
+round: health gate 11 s (797-818 s on #568-#571), cold deploy 47m47s
+(72m12s on #570). The rounds stay as a safety net, and the gate now prints
+each service's last probe and logs before restarting it.
+
+Housekeeping: the bundle trial's spike flags, stages and scripts are gone;
+what the fast deploy runs keeps a final name (#44). The replica scripts
+moved to scripts/replicas/. The Jenkinsfile carries no inline-shell budget
+left (#42).
+
+### Commits (10 since v1.17.0)
+
 #### Fixes
 
+- **cold-start**: biocache-hub waits for biocache-service's i18n bundle ([8da0114](https://github.com/living-atlases/la-docker-compose/commit/8da0114a23d230c7d2dc2b4cd9d05a1b154c90e9))
+- **health**: a converge restart first shows the logs it erases ([7f0ef67](https://github.com/living-atlases/la-docker-compose/commit/7f0ef6723d0e0e75cc6095f39e5f16c67b0e398c))
 - logger-service waits for CAS before reading its OIDC discovery ([cf34ca3](https://github.com/living-atlases/la-docker-compose/commit/cf34ca364d03da8b9ba84af8140262414696053b))
 - cold start waits for CAS, biocache-service and Solr instead of restarting ([47651a1](https://github.com/living-atlases/la-docker-compose/commit/47651a106917e3113580b9c32e6433faad6e1af0))
 
@@ -19,6 +60,16 @@ edit by hand, write the notes in the annotated tag instead.
 
 - profile-build-log.py gets a check ([792f08b](https://github.com/living-atlases/la-docker-compose/commit/792f08b7a1e7f96712b10d9be05bb9dfc012d8c4))
 - cold start waits for known dependencies instead of converge restarts ([0db7796](https://github.com/living-atlases/la-docker-compose/commit/0db7796db37f16c976027ea2902201727ebf0cc4))
+
+#### Documentation
+
+- **changelog**: v1.17.0 ([7a73104](https://github.com/living-atlases/la-docker-compose/commit/7a731042d35dd1434a0274f809eda7ab8e8cf5de))
+
+#### Maintenance
+
+- **replicas**: the replica scripts leave scripts/experiments/ ([f4e81f1](https://github.com/living-atlases/la-docker-compose/commit/f4e81f15550e1958ef87c7c62c597985110975c8))
+- **bundle**: the trial's spikes go, what the fast deploy uses keeps a final name ([c17dce8](https://github.com/living-atlases/la-docker-compose/commit/c17dce8252f1654943686db3c375aa2d4c019932))
+- **andon**: profile-build-log.py maps to its test ([dec20dc](https://github.com/living-atlases/la-docker-compose/commit/dec20dc3125206df22eb45c48b01a53367ca9028))
 
 <a name="v1.17.0"></a>
 
