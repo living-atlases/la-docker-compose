@@ -178,9 +178,23 @@ grep -rq 'https://other\|s3cr3t-value' "$tmp/out" "$tmp/cache"/*/key.json && fai
 echo "[w]" >>"$inv/lademo-local-extras.ini"
 FACT_MEM=4096 fd "${std[@]}" || fail "11: failed"
 grep -q "^FAST-DEPLOY miss: inventory $inv/lademo-local-extras.ini changed$" "$tmp/out" || { cat "$tmp/out" >&2; fail "11: the inventory file is not named"; }
+# A shared variable ([all:vars]) on several host aliases: one line, the hosts counted.
+python3 - "$tmp/hostvars.json" <<'EOF'
+import json, sys
+d = json.load(open(sys.argv[1])); hv = d["_meta"]["hostvars"]
+for h in ("h1", "h2.collectory", "h2.cas", "h3.logger"):
+    hv.setdefault(h, {})["shared_url"] = "https://a"
+json.dump(d, open(sys.argv[1], "w"))
+EOF
+FACT_MEM=4096 fd "${std[@]}" || fail "11: failed"
+sed -i 's|https://a|https://b|g' "$tmp/hostvars.json"
+FACT_MEM=4096 fd "${std[@]}" || fail "11: failed"
+[ "$(grep -c '^FAST-DEPLOY miss: var .*shared_url' "$tmp/out")" = 1 ] &&
+  grep -q '^FAST-DEPLOY miss: var shared_url changed on 4 hosts (h1, h2.cas, h2.collectory, ...)$' "$tmp/out" ||
+  { cat "$tmp/out" >&2; fail "11: a variable shared by several hosts is not one counted line"; }
 rm -rf "$tmp/cache"/*
 FACT_MEM=4096 fd "${std[@]}" && grep -q '^FAST-DEPLOY miss: no previous render in the cache$' "$tmp/out" || fail "11: the first render does not say so"
 FACT_MEM=4096 fd --force-render "${std[@]}" && grep -q '^FAST-DEPLOY miss: --force-render$' "$tmp/out" || fail "11: --force-render does not say so"
-pass "a miss names the variables, facts or inventory files that changed, never a value"
+pass "a miss names the variables (one line per shared variable), facts or inventory files that changed, never a value"
 
 echo "ALL PASS: fast deploy"

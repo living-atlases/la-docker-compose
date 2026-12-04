@@ -222,9 +222,23 @@ why_miss() {
 import json, sys
 old = dict(json.load(open(sys.argv[1])))
 new = dict(l.rstrip("\n").split("\t", 1) for l in open(sys.argv[2]) if "\t" in l)
-lines = ["%s changed" % n for n in sorted(new) if n in old and old[n] != new[n]]
-lines += ["%s added" % n for n in sorted(new) if n not in old]
-lines += ["%s removed" % n for n in sorted(old) if n not in new]
+diff = [(n, "changed") for n in new if n in old and old[n] != new[n]]
+diff += [(n, "added") for n in new if n not in old] + [(n, "removed") for n in old if n not in new]
+# A variable in [all:vars] or a shared group reaches every host alias: one line per variable,
+# with the hosts counted, not one per alias. Everything else first, one line each.
+lines, byvar = [], {}
+for n, how in sorted(diff):
+    if n.startswith("var ") and ":" in n:
+        host, name = n[4:].split(":", 1)
+        byvar.setdefault((name, how), []).append(host)
+    else:
+        lines.append("%s %s" % (n, how))
+for (name, how), hosts in sorted(byvar.items()):
+    if len(hosts) == 1:
+        lines.append("var %s:%s %s" % (hosts[0], name, how))
+    else:
+        more = ", ..." if len(hosts) > 3 else ""
+        lines.append("var %s %s on %d hosts (%s%s)" % (name, how, len(hosts), ", ".join(hosts[:3]), more))
 for l in lines[:40]:
     print("FAST-DEPLOY miss: " + l)
 if len(lines) > 40:
