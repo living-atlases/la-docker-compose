@@ -576,6 +576,16 @@
         "scripts/test-profile-build-log.sh"
       ],
       "run": "bash scripts/test-profile-build-log.sh"
+    },
+    {
+      "match": [
+        "scripts/check-gate-graph.py",
+        "scripts/test-gate-graph.sh",
+        "roles/la-compose/templates/docker-compose/**/*.j2",
+        "roles/la-compose/vars/docker-services-desc.yaml",
+        "inventories/testing/topologies/**"
+      ],
+      "run": "bash scripts/test-gate-graph.sh"
     }
   ],
   "ignore": [
