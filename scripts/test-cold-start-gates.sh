@@ -89,6 +89,7 @@ WANT = [
     ("wait-for-cas", "logger-service.yml.j2"),
     ("wait-for-biocache-service", "collectory.yml.j2"),
     ("wait-for-biocache-service", "bie-hub.yml.j2"),
+    ("wait-for-biocache-service", "biocache-hub.yml.j2"),
 ]
 rc = 0
 for gate, name in WANT:
@@ -161,6 +162,9 @@ render_base "logger host without cas"      '["logger"]'               '[]' "wait
 render_base "logger host with cas"         '["logger","cas"]'         '[]' "" "wait-for-cas"
 render_base "bie-hub host"                 '["ala_bie"]'              '[]' "wait-for-biocache-service" "wait-for-cas"
 render_base "host with only a hub bie-hub" '["alerts"]'               "$HUB_SPECIES" "wait-for-biocache-service" "wait-for-cas"
+HUB_RECORDS='[{"is_portal":true,"suffix":"","pkg":"","use_species":false,"use_records":false,"use_regions":false,"use_branding":false,"has_branding":true},{"is_portal":false,"suffix":"-testhub","pkg":"testhub","use_species":false,"use_records":true,"use_regions":false,"use_branding":false,"has_branding":true}]'
+render_base "biocache-hub host"            '["ala_hub"]'              '[]' "wait-for-biocache-service" "wait-for-cas"
+render_base "host with only a hub records" '["alerts"]'               "$HUB_RECORDS" "wait-for-biocache-service" "wait-for-cas"
 render_base "host with none of them"       '["alerts","doi"]'         '[]' "" "wait-for-cas wait-for-biocache-service"
 
 # ----------------------------------------------------- 2c. every include is generated

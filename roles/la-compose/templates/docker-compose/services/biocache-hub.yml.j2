@@ -25,6 +25,14 @@ services:
       # other hubs already use; see infrastructure/wait-for-branding.yml.
       {{ brand_gate }}:
         condition: service_completed_successfully
+      # biocache-service's i18n bundle, which the hub fetches once at boot from
+      # <biocache_service_url>/facets/i18n.properties. Build #570: both hubs booted into a
+      # 502 there ("IOException: Server returned HTTP response code: 502 for URL:
+      # https://records-ws.l-a.site/facets/i18n_en.properties"), cached the null bundle and
+      # served the <alatag:message> NPE below on every page until a converge restart (#21).
+      # Same gate as collectory and bie-hub, one per host, cross-host safe.
+      wait-for-biocache-service:
+        condition: service_completed_successfully
 {% if _i18n_dep %}
       # /occurrences/search 500s right after a clean deploy:
       #   GrailsTagException: [views/occurrence/list.gsp:22] <alatag:message>
@@ -44,13 +52,11 @@ services:
       # What clears it is restarting THE HUB; that much is established. The mechanism is
       # not. Two things were ruled out on #356, so do not spend time on them again:
       #   - the i18n volume (populated before the hub booted, gate satisfied);
-      #   - biocache-service's empty field list. It looks compelling, because
-      #     ExtendedPluginAwareResourceBundleMessageSource and
-      #     MessageSourceCacheService.clearMessageCache both talk about fetching base
-      #     properties over HTTP from biocache-service - but that bean is commented out in
-      #     the plugin's resources.groovy, ala-hub defines none, and nginx logged 0 requests
-      #     to /facets/i18n against 30 to /index/fields in the same window. The hub does not
-      #     make that call.
+      #   - biocache-service's empty field list.
+      # The note that used to follow here ("the hub does not make that call", from nginx
+      # counting 0 requests to /facets/i18n on #356) is disproved: #570 logged the hub
+      # fetching <biocache_service_url>/facets/i18n_en.properties at boot and getting a 502.
+      # That is what wait-for-biocache-service above now gates.
       # Upstream is unchanged since 2021, so ala-hub 8.3.0 carries the same code as 8.1.0:
       # an upgrade is not the fix either. Tracked separately from the biocache-service bug.
       #

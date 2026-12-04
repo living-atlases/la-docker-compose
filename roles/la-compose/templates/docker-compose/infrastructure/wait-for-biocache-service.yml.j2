@@ -1,12 +1,13 @@
 services:
   # biocache-service readiness gate (#21).
   #
-  # collectory and bie-hub load biocache-service's message bundle
+  # collectory, bie-hub and biocache-hub load biocache-service's message bundle
   # (<biocache_service_url>/facets/i18n.properties) into their message source. A 502 there
   # leaves it null, and every page then fails in <g:message> / <g:applyLayout> with an NPE
   # (HTTP 500) until the container is restarted. Build #563: bie-hub and bie-hub-testhub
   # (other hosts) and collectory (same host) all booted into a 502 because biocache-service
-  # was still down, and needed converge restarts, bie-hub two of them.
+  # was still down, and needed converge restarts, bie-hub two of them. Build #570: the same
+  # for biocache-hub and biocache-hub-testhub.
   #
   # biocache-service may run on another host, so this polls the very URL the hubs fetch.
   # It waits for the chain biocache-service -> its Solr collection gate -> Solr, which is why
