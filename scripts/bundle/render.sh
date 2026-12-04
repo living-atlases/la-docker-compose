@@ -101,8 +101,16 @@ while read -r _ ah; do
 done <"$OUT/hosts"
 
 # The facts the render reads from the real machines (IP, memory, CPUs): a read-only `setup`,
-# its own run, so nothing it discovers (the host's python) leaks into the render.
-if [ -n "$HOST_FACTS" ]; then
+# its own run, so nothing it discovers (the host's python) leaks into the render. host-facts.py
+# picks the subset (fast-deploy.sh reads them with it too, and passes them as --host-facts).
+if [ -z "$HOST_FACTS" ]; then
+  # shellcheck disable=SC2086
+  ANSIBLE_CACHE_PLUGIN=memory ansible docker_compose $INV_ARGS ${SSH_USER:+-u "$SSH_USER"} -m ansible.builtin.setup \
+    -a 'gather_subset=hardware,network' --tree "$OUT/facts" >/dev/null ||
+    { echo "BUNDLE-FAILED host=all step=facts: could not read the real hosts' facts" >&2; exit 1; }
+  python3 "$HERE/host-facts.py" "$OUT/facts" >"$OUT/host-facts.json"
+  HOST_FACTS="$OUT/host-facts.json"
+fi
 python3 - "$OUT" "$HOST_FACTS" <<'PY' >"$OUT/host-facts"
 import json, sys
 out, given = sys.argv[1], json.load(open(sys.argv[2]))
@@ -113,23 +121,6 @@ for line in open(f"{out}/hosts"):
         sys.exit(f"--host-facts has no entry for {ih} and no '*'")
     print(ih, "render_host_facts='" + json.dumps(rf) + "'")
 PY
-else
-# shellcheck disable=SC2086
-ANSIBLE_CACHE_PLUGIN=memory ansible docker_compose $INV_ARGS ${SSH_USER:+-u "$SSH_USER"} -m ansible.builtin.setup \
-  -a 'gather_subset=hardware,network' --tree "$OUT/facts" >/dev/null ||
-  { echo "BUNDLE-FAILED host=all step=facts: could not read the real hosts' facts" >&2; exit 1; }
-python3 - "$OUT" <<'PY' >"$OUT/host-facts"
-import json, os, sys
-out = sys.argv[1]
-for line in open(f"{out}/hosts"):
-    ih = line.split()[0]
-    f = json.load(open(os.path.join(out, "facts", ih)))["ansible_facts"]
-    rf = {"default_ipv4": {"address": f.get("ansible_default_ipv4", {}).get("address", "")},
-          "memtotal_mb": f["ansible_memtotal_mb"], "processor_vcpus": f["ansible_processor_vcpus"],
-          "processor_count": f["ansible_processor_count"]}
-    print(ih, "render_host_facts='" + json.dumps(rf) + "'")
-PY
-fi
 
 # EVERY inventory host gets a docker connection, never ssh. Roles delegate to other aliases of
 # the same machine (nginx_vhost writes each vhost's Gatus monitor to the '<host>.gatus' alias):

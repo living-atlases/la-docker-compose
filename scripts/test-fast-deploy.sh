@@ -11,7 +11,13 @@
 #   6. a failed apply is the script's exit code;
 #   7. without docker access, a clear error before anything runs;
 #   9. docker_recreate_services (TASK-131) is an apply-time choice: it does not change the cache
-#      key nor reach the render, and the applier gets it as --recreate-services.
+#      key nor reach the render, and the applier gets it as --recreate-services;
+#  10. the real hosts' facts (IP, memory, CPUs) are read once, are part of the key (a host with
+#      more memory renders again: heaps and worker counts come from them) and reach the render
+#      as --host-facts, so it renders with the facts the key saw;
+#  11. a miss says why (#41): the variables that changed, by host and name, the facts, the
+#      inventory files; the first render says there was none; --force-render says so. Names
+#      and hashes only: no value is ever printed, and the cache entry keeps no value either.
 # ~2s, no Docker, no Ansible.
 set -eu
 cd "$(dirname "$0")/.."
@@ -42,9 +48,18 @@ exec env ANSIBLE_ROLES_PATH=/lad/roles ANSIBLE_LOG_PATH=/logs/run-$RANDOM.log sh
 AW
 chmod +x "$inv/ansiblew"
 printf '#!/bin/sh\nexit ${DOCKER_RC:-0}\n' >"$tmp/bin/docker"
-cat >"$tmp/bin/ansible-inventory" <<'EOF'
+echo '{"_meta": {"hostvars": {"h1": {"branding_source": "../lademo-branding", "collectory_url": "https://c"}}}}' >"$tmp/hostvars.json"
+cat >"$tmp/bin/ansible-inventory" <<EOF
 #!/bin/sh
-echo '{"_meta": {"hostvars": {"h1": {"branding_source": "../lademo-branding"}}}}'
+cat "$tmp/hostvars.json"
+EOF
+# The read-only fact gathering: one tree file per host, memory from FACT_MEM.
+cat >"$tmp/bin/ansible" <<EOF
+#!/bin/bash
+echo "ansible \$*" >>"$tmp/calls"
+while [ \$# -gt 0 ]; do [ "\$1" = --tree ] && tree=\$2; shift; done
+mkdir -p "\$tree"
+echo '{"ansible_facts": {"ansible_default_ipv4": {"address": "10.0.0.9"}, "ansible_memtotal_mb": '\${FACT_MEM:-2048}', "ansible_processor_vcpus": 4, "ansible_processor_count": 4}}' >"\$tree/h1"
 EOF
 cat >"$tmp/render.sh" <<EOF
 #!/bin/bash
@@ -66,7 +81,7 @@ std=(-- --alainstall=/ai --nodryrun --ladocker=/lad "--extra=auto_deploy=true sk
 
 # 1. first run
 fd "${std[@]}" || { cat "$tmp/out" >&2; fail "1: failed"; }
-grep -q "^render --out $tmp/cache/[0-9a-f]\{16\} --inventory-args  -i $inv/lademo-inventory.ini -i $inv/lademo-local-extras.ini -i $tmp/inv/hub1-inventories/hub1-inventory.ini -i $inv/lademo-local-passwords.ini --user ubuntu --extra-vars auto_deploy=true skip_services=sds-static-home --extra-vars target=all --export roles=/lad/roles umask=0077$" "$tmp/calls" ||
+grep -q "^render --out $tmp/cache/[0-9a-f]\{16\} --inventory-args  -i $inv/lademo-inventory.ini -i $inv/lademo-local-extras.ini -i $tmp/inv/hub1-inventories/hub1-inventory.ini -i $inv/lademo-local-passwords.ini --user ubuntu --extra-vars auto_deploy=true skip_services=sds-static-home --extra-vars target=all --export --host-facts $tmp/cache/[0-9a-f]\{16\}/host-facts.json roles=/lad/roles umask=0077$" "$tmp/calls" ||
   { cat "$tmp/calls" >&2; fail "1: the render did not get ansiblew's line"; }
 grep -q "^apply --export-dir $tmp/cache/[0-9a-f]*/export --hosts $tmp/cache/[0-9a-f]*/hosts --ssh-user ubuntu$" "$tmp/calls" ||
   { cat "$tmp/calls" >&2; fail "1: the apply did not get the ssh user"; }
@@ -137,3 +152,35 @@ fd -- --alainstall=/ai --nodryrun --ladocker=/lad "--extra=auto_deploy=true msg=
 grep -q '^render .*--extra-vars auto_deploy=true msg="a b" --extra-vars target=all' "$tmp/calls" ||
   { cat "$tmp/calls" >&2; fail "9: the rest of the extra vars lost their quoting"; }
 pass "docker_recreate_services goes to the apply, not to the cache key nor the render"
+
+# 10. the hosts' facts: read once, in the key, given to the render
+rm -rf "$tmp/cache"/*
+fd "${std[@]}" || { cat "$tmp/out" >&2; fail "10: failed"; }
+[ "$(grep -c '^ansible .*-m ansible.builtin.setup' "$tmp/calls")" = 1 ] || { cat "$tmp/calls" >&2; fail "10: the facts were not read exactly once"; }
+f=$(sed -n 's/^render .*--host-facts \([^ ]*\).*/\1/p' "$tmp/calls")
+[ -n "$f" ] && python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["h1"]["memtotal_mb"]==2048, d' "$f" ||
+  fail "10: the render did not get the facts the key saw ($f)"
+fd "${std[@]}" && grep -q 'render=cached' "$tmp/out" || fail "10: same facts, no hit"
+FACT_MEM=4096 fd "${std[@]}" && grep -q 'render=new' "$tmp/out" || fail "10: a host with more memory hit the cache"
+pass "the hosts' facts are read once, are part of the key and reach the render"
+
+# 11. why it missed
+grep -q '^FAST-DEPLOY miss: host-facts h1 changed$' "$tmp/out" || { cat "$tmp/out" >&2; fail "11: the facts change is not named"; }
+python3 - "$tmp/hostvars.json" <<'EOF'
+import json, sys
+d = json.load(open(sys.argv[1])); d["_meta"]["hostvars"]["h1"]["collectory_url"] = "https://other"
+d["_meta"]["hostvars"]["h1"]["new_secret"] = "s3cr3t-value"; json.dump(d, open(sys.argv[1], "w"))
+EOF
+FACT_MEM=4096 fd "${std[@]}" || fail "11: failed"
+grep -q '^FAST-DEPLOY miss: var h1:collectory_url changed$' "$tmp/out" &&
+  grep -q '^FAST-DEPLOY miss: var h1:new_secret added$' "$tmp/out" || { cat "$tmp/out" >&2; fail "11: the variables that changed are not named"; }
+grep -rq 'https://other\|s3cr3t-value' "$tmp/out" "$tmp/cache"/*/key.json && fail "11: a value was printed or kept in the key"
+echo "[w]" >>"$inv/lademo-local-extras.ini"
+FACT_MEM=4096 fd "${std[@]}" || fail "11: failed"
+grep -q "^FAST-DEPLOY miss: inventory $inv/lademo-local-extras.ini changed$" "$tmp/out" || { cat "$tmp/out" >&2; fail "11: the inventory file is not named"; }
+rm -rf "$tmp/cache"/*
+FACT_MEM=4096 fd "${std[@]}" && grep -q '^FAST-DEPLOY miss: no previous render in the cache$' "$tmp/out" || fail "11: the first render does not say so"
+FACT_MEM=4096 fd --force-render "${std[@]}" && grep -q '^FAST-DEPLOY miss: --force-render$' "$tmp/out" || fail "11: --force-render does not say so"
+pass "a miss names the variables, facts or inventory files that changed, never a value"
+
+echo "ALL PASS: fast deploy"
