@@ -155,10 +155,15 @@ fi
 # budgets here with the same shape validate-post-deploy.yml uses.
 #   old: health_check_timeout + 60             -- blind to the converge rounds
 #   new: + (health_converge_rounds + health_converge_settle_waits) x health_converge_timeout
-# A slack of 5 stands in for the role's 60s; the ratio is what matters.
+# The old budget keeps a slack of 5 (the role's 60s, scaled): it must die mid-converge.
+# The derived one gets 40: in production its 60s slack is small next to rounds of
+# minutes, but here the rounds are 12s and docker's own overhead (restarts, logs, ps
+# polls) is of the same order. With 10 the run (~24s alone) had 2.2x headroom, and
+# build #574 (suite 2.4x slower than #573, 2177s vs 907s, -j 4) ran past it.
+# 3b alone would then also pass the old formula; 3a is what tells them apart.
 T=6; R=2; C=12; S=1
 old_budget=$((T + 5))
-new_budget=$((T + (R + S) * C + 10))
+new_budget=$((T + (R + S) * C + 40))
 
 info "Case 3a: old-style wrapper (timeout ${old_budget}s, blind to converge) -> expect rc=124"
 reset_fixture
@@ -176,13 +181,14 @@ fi
 info "Case 3b: derived wrapper (timeout ${new_budget}s) -> expect rc=0"
 reset_fixture
 rc=0
+start=$SECONDS
 CONVERGE_ROUNDS=$R CONVERGE_TIMEOUT=$C CONVERGE_SETTLE_WAITS=$S \
     timeout -k 5 "$new_budget" bash "$GATE" --compose-dir "$WORK_DIR" \
     --timeout $T --check-interval 2 >/dev/null 2>&1 || rc=$?
 if [[ $rc -eq 0 ]]; then
-    pass "derived budget outlives the converge rounds and the gate returns 0"
+    pass "derived budget outlives the converge rounds and the gate returns 0 ($((SECONDS - start))s of ${new_budget}s)"
 else
-    fail "gate returned rc=$rc under the derived budget, expected 0"
+    fail "gate returned rc=$rc after $((SECONDS - start))s under the derived budget (${new_budget}s), expected 0"
     failures=$((failures + 1))
 fi
 
