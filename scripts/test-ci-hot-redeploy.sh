@@ -5,7 +5,7 @@
 # The hot redeploy test, moved out of the Jenkinsfile (#42): the host half
 # (scripts/ci/host-redeploy-probe.sh) and the verdict (scripts/ci/redeploy-judge.py).
 #   redeploy-judge.py on fixture reports:
-#     1. a clean report passes; one DOWN probe sample fails, SLOW ones do not;
+#     1. a clean report passes; one DOWN probe sample fails, SLOW and BLIP ones do not;
 #     2. a lost file canary, a lost MySQL row fail; no la_mysql on the host is fine;
 #     3. a container recreated without a reason fails, naming it; the reasons (#22):
 #        it was unhealthy before (the redeploy heals it), or its compose definition
@@ -49,7 +49,7 @@ judge "$base" || bad "a clean report failed: $(cat "$T/out")"
 grep -q 'RECREATED: la_collectory (was unhealthy before' "$T/out" || bad "an unhealthy-before recreate not shown with its reason: $(cat "$T/out")"
 grep -q 'RECREATED: la_biocache-hub (its definition changed: config-hash h4 -> h4new)' "$T/out" || bad "a definition change not shown as the reason: $(cat "$T/out")"
 grep -q 'containers: 4 before, 2 recreated with a reason, 0 without' "$T/out" || bad "recreate summary: $(cat "$T/out")"
-grep -q '0 down (refused/reset) / 1 slow' "$T/out" || bad "probe summary: $(cat "$T/out")"
+grep -q '0 down (refused/reset) / 0 blip / 1 slow' "$T/out" || bad "probe summary: $(cat "$T/out")"
 
 judge "$base
 probe 10:00:02 DOWN 7" && bad "a DOWN probe sample passed"
@@ -63,6 +63,11 @@ judge "${base/after la_cas c1 h1/after la_cas c7 h1}" && bad "a healthy containe
 grep -q 'FAIL: container la_cas was recreated without a reason (now c7, was c1, same definition)' "$T/out" || bad "recreate message: $(cat "$T/out")"
 judge "${base/after la_cas c1 h1/}" && bad "a healthy container stopped passed"
 grep -q 'FAIL: container la_cas was stopped' "$T/out" || bad "stopped message: $(cat "$T/out")"
+
+judge "$base
+probe 10:00:03 BLIP 16" || bad "a BLIP (failed once, served on the immediate retry) failed the test: $(cat "$T/out")"
+grep -q '0 down (refused/reset) / 1 blip' "$T/out" && grep -q '10:00:03 BLIP 16' "$T/out" ||
+  bad "a BLIP is not counted and shown: $(cat "$T/out")"
 
 judge "" && bad "an empty report passed"
 
@@ -80,7 +85,12 @@ case "$1" in
   exec) case "$*" in *"SELECT COUNT"*) echo 1 ;; esac ;;
 esac
 STUB
-printf '#!/bin/bash\nexit 0\n' > "$T/bin/curl"
+# curl answers with the exit codes listed in $T/curl-rcs, one per call, then 0.
+cat > "$T/bin/curl" <<'STUB'
+#!/bin/bash
+f="$T/curl-rcs"; [ -s "$f" ] || exit 0
+rc=$(head -1 "$f"); sed -i 1d "$f"; exit "$rc"
+STUB
 chmod +x "$T/bin/"*
 export T PATH="$T/bin:$PATH" LA_CI_DATA_DIR="$T/data" LA_CI_STATE_DIR="$T/state" \
        LA_CI_PROBE_INTERVAL=0.1 LA_CI_PROBE_SETTLE=0.3
@@ -94,6 +104,16 @@ python3 "$JUDGE" "$T/report" > "$T/out" || bad "round trip report failed the jud
 grep -q '^probe .* OK 0$' "$T/report" || bad "no probe samples in the report"
 grep -qx 'before la_nginx n1 healthy hash-la_nginx' "$T/report" || bad "before snapshot (with config-hash) missing: $(cat "$T/report")"
 grep -qx 'after la_nginx n1 hash-la_nginx' "$T/report" || bad "after snapshot (with config-hash) missing: $(cat "$T/report")"
+# A graceful reload can drop one HTTP/2 request (curl 16, GOAWAY) while nginx keeps accepting:
+# the probe retries at once and logs that as BLIP; a failure that persists stays DOWN (#573).
+for case in "16 0:BLIP 16" "16 16:DOWN 16" "7 7:DOWN 7"; do
+  rcs=${case%%:*}; want=${case#*:}
+  sudo rm -f "$T/state/redeploy-probe.stop" "$T/state/redeploy-probe.log"
+  printf '%s\n' $rcs > "$T/curl-rcs"
+  bash "$PROBE" start >/dev/null 2>&1; sleep 0.5; bash "$PROBE" finish > "$T/report2" 2>/dev/null
+  grep -q "^probe .* $want$" "$T/report2" || bad "curl rcs '$rcs' should log '$want': $(grep '^probe' "$T/report2" | head -3)"
+done
+: > "$T/curl-rcs"
 left="$(ls -A "$T/data" "$T/state" | grep -v '^$' | grep -v ':$' | tr '\n' ' ')"
 [[ -z "$left" ]] || bad "left behind after finish: $left"
 

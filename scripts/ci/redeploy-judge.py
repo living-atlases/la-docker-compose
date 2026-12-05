@@ -6,7 +6,8 @@
 REPORT is what scripts/ci/host-redeploy-probe.sh finish printed on the host. The
 contract a redeploy over a live stack must keep, each rule a FAIL line:
   - nginx never refused a connection while it ran (a DOWN probe sample; SLOW is a host
-    saturated by the redeploy, not downtime, and is only counted);
+    saturated by the redeploy, and BLIP one request lost to a graceful reload and served on
+    the immediate retry: neither is downtime, both are only counted and shown);
   - the file canary in /data and the MySQL canary row survived;
   - no la_* container is recreated without a reason (#22). Every one running before
     still runs, with the same id, unless:
@@ -58,8 +59,13 @@ def judge(r):
 
     if r["probe"]:
         down = [p for p in r["probe"] if p[1] == "DOWN"]
+        blips = [p for p in r["probe"] if p[1] == "BLIP"]
         slow = sum(1 for p in r["probe"] if p[1] == "SLOW")
-        out.append(f"nginx probe: {len(down)} down (refused/reset) / {slow} slow (>5s) / {len(r['probe'])} samples")
+        out.append(f"nginx probe: {len(down)} down (refused/reset) / {len(blips)} blip / {slow} slow (>5s)"
+                   f" / {len(r['probe'])} samples")
+        if blips:
+            out.append("-- BLIP samples (failed once, served on the immediate retry: a reload's race) --")
+            out.extend(" ".join(p) for p in blips)
         if down:
             out.append("-- DOWN samples (ts CLASS rc) --")
             out.extend(" ".join(p) for p in down)

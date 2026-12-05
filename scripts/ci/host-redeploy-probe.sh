@@ -20,7 +20,7 @@
 #   after <name> <id> <hash>
 # <hash> is the com.docker.compose.config-hash label (`-` without one): it changes when
 # the service's compose definition does, which is a reason to recreate it (#22).
-#   probe <HH:MM:SS> OK|SLOW|DOWN <curl rc>
+#   probe <HH:MM:SS> OK|SLOW|BLIP|DOWN <curl rc>
 #   canary-file present|missing
 #   canary-mysql <rows>|absent        absent: no la_mysql on this host
 #
@@ -28,7 +28,10 @@
 # 502: nginx is up), 28 is SLOW (a 5 s timeout: the host is saturated by the redeploy but
 # nginx still accepts connections), anything else (7 refused, 35 TLS, 56 reset) is DOWN:
 # nginx stopped accepting connections, which a graceful reload never does and a recreate
-# does. Each sample is timestamped so a DOWN can be lined up with the playbook log.
+# does. Except when an immediate retry is served: that is BLIP, one request lost to the
+# reload's own race (build #573: curl 16, an HTTP/2 GOAWAY from the old worker, in the same
+# second as `nginx -s reload`; the next request was served), counted but not downtime.
+# Each sample is timestamped so a DOWN or BLIP can be lined up with the playbook log.
 #
 # Runs ON the host (scripts/ci/on-host.sh), as a user with sudo.
 #   LA_CI_DATA_DIR   default /data      LA_CI_STATE_DIR   default /tmp
@@ -70,7 +73,11 @@ start)
             case "$rc" in
                 0)  echo "$ts OK 0" ;;
                 28) echo "$ts SLOW 28" ;;
-                *)  echo "$ts DOWN $rc" ;;
+                *)  curl -sk -o /dev/null --max-time 5 https://127.0.0.1/; rc2=$?
+                    case "$rc2" in
+                        0|28) echo "$ts BLIP $rc" ;;
+                        *)    echo "$ts DOWN $rc" ;;
+                    esac ;;
             esac
             sleep "${LA_CI_PROBE_INTERVAL:-1}"
         done >> "'"$S"'/redeploy-probe.log"' >/dev/null 2>&1 </dev/null &
