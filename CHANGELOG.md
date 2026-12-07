@@ -12,6 +12,55 @@ edit by hand, write the notes in the annotated tag instead.
 
 Nothing yet.
 
+<a name="v1.18.0"></a>
+
+## v1.18.0 - 2026-12-07
+
+**cert-validator warns about P-256 keys; fast-deploy explains its cache misses**
+
+Validated by build #576 (la-docker-compose-tests) on this exact commit
+(a622cbc), SUCCESS in 154 min, 2026-12-07. CLEAN_MACHINE and
+FORCE_REDEPLOY on the three hosts of the default topology.
+
+What #576 proved:
+  - Unit tests: scripts/run-tests.sh, 132 passed, 0 failed, 1067 s.
+  - Replica failover bench: CHECK OK.
+  - Gatus Deep checks: GATE-PASSED (10/10)
+  - Gatus Deep + Data checks: GATE-PASSED (15/15)
+  - Gatus all endpoints: GATE-PASSED (139/139)
+  - Cold deploy 55m59s.
+  - JUnit: 106 passed, 0 failed.
+
+What changed:
+  - cert-validator warns, without failing, when the served chain has an
+    ECDSA P-256 key (Chrome stops trusting P-256 CA keys in March 2027).
+  - fast-deploy: a cache miss names what changed.
+  - The rendered .env no longer carries the render's clock.
+  - CI: a request lost to nginx's graceful reload counts as a blip, not
+    downtime; the cross-host cold-start gates run on every topology.
+
+### Commits (8 since v1.17.1)
+
+#### Features
+
+- **certs**: cert-validator avisa de claves ECDSA P-256 en la cadena servida ([a622cbc](https://github.com/living-atlases/la-docker-compose/commit/a622cbc84161ca719f25a2d6a5f6ed41dbc618d0))
+- **fast-deploy**: a cache miss names what changed; the hosts' facts are in the key ([4b3d81c](https://github.com/living-atlases/la-docker-compose/commit/4b3d81ca4227f5834a072ad4302c15baa5b7ca31))
+
+#### Fixes
+
+- **ci**: a request lost to nginx's graceful reload is a blip, not downtime ([90db896](https://github.com/living-atlases/la-docker-compose/commit/90db8964dd4d4c73ad48b5546533e1bcfc461047))
+- **fast-deploy**: a shared variable's miss is one line, its hosts counted ([c84633b](https://github.com/living-atlases/la-docker-compose/commit/c84633be2e7e0b9b045c2d1ce4eac39c0b915271))
+- **render**: the .env no longer carries the render's clock ([dfc7d16](https://github.com/living-atlases/la-docker-compose/commit/dfc7d16835c559289bc694dec6e08ca315c0a623))
+
+#### Tests and CI
+
+- **health**: the derived budget case keeps headroom on a loaded agent ([731ebe3](https://github.com/living-atlases/la-docker-compose/commit/731ebe328d892a914a262a6573f8932e94b8dd5a))
+- **cold-start**: the cross-host gates checked on every topology ([8d1ed18](https://github.com/living-atlases/la-docker-compose/commit/8d1ed185c8983a324a433480db42106125d6cf6d))
+
+#### Documentation
+
+- **changelog**: v1.17.1 ([5b9a91c](https://github.com/living-atlases/la-docker-compose/commit/5b9a91cb9748c45f13c5e514e373816983e47e59))
+
 <a name="v1.17.1"></a>
 
 ## v1.17.1 - 2026-12-04
