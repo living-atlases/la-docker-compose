@@ -66,6 +66,19 @@ if [ $ERRORS -eq 0 ]; then
           WARNINGS=$((WARNINGS + 1))
         fi
       fi
+
+      # ECDSA P-256 keys: browsers are retiring trust in P-256 CA keys and ask
+      # servers to move off P-256 too. A warning, not an error: nginx still starts.
+      # Reissue with P-384 or RSA (certbot: --key-type ecdsa --elliptic-curve secp384r1).
+      P256="$(openssl crl2pkcs7 -nocrl -certfile "$CERT_PATH" 2>/dev/null \
+              | openssl pkcs7 -print_certs -text -noout 2>/dev/null \
+              | awk '/Subject:/{s=$0; sub(/^ *Subject: */,"",s)} /ASN1 OID: prime256v1/{print s}')"
+      if [ -n "$P256" ]; then
+        echo "$P256" | while read -r subj; do
+          echo "[WARN] ECDSA P-256 key in the certificate chain: $subj (reissue with P-384 or RSA)"
+        done
+        WARNINGS=$((WARNINGS + $(echo "$P256" | wc -l)))
+      fi
     fi
   fi
 
