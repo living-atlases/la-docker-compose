@@ -12,6 +12,53 @@ edit by hand, write the notes in the annotated tag instead.
 
 Nothing yet.
 
+<a name="v1.19.0"></a>
+
+## v1.19.0 - 2026-12-11
+
+**ala-install rebased on upstream; prove an ala-install change leaves deployments alone**
+
+Validated by build #579 (la-docker-compose-tests) on this exact commit
+(902453d), SUCCESS in 141 min, 2026-12-11. CLEAN_MACHINE and
+FORCE_REDEPLOY on the three hosts of the default topology.
+
+What #579 proved:
+  - Unit tests: scripts/run-tests.sh, 133 passed, 0 failed, 1514 s.
+  - Replica failover bench: CHECK OK.
+  - Config URL baseline: 567 keys, no drift; ala-hosts OK.
+  - Gatus Deep checks: GATE-PASSED (10/10)
+  - Gatus Deep + Data checks: GATE-PASSED (15/15)
+  - Gatus all endpoints: GATE-PASSED (139/139)
+  - Cold deploy 46m51s.
+  - Ingest e2e: 2099 records; BIE import 53 docs (Acacia -> 3).
+  - Cypress: 100 passed, 7 pending.
+
+What changed:
+  - The ala-install fork (docker-compose-min-pr) is rebased on upstream
+    master and pinned at 73bf18b0; the URL baseline gains the two keys
+    upstream added (bie-hub vectorTileUrl, userdetails recaptcha.baseUrl).
+  - scripts/upstream-render-diff.py renders an ala-install change on its
+    base and on the merge, for each deployment_type, and says whether
+    anything an existing deployment gets would change (exit 0/1/2).
+    It is the gate for self-merging upstream PRs that do not affect ALA.
+
+Known: portals with classic reCAPTCHA keys on userdetails 3.2.0 (the last release) need
+recaptcha_base_url=https://www.google.com/recaptcha/api/ (Refs #80).
+
+### Commits (3 since v1.18.0)
+
+#### Features
+
+- **upstream**: prove that an ala-install change leaves existing deployments alone ([8e2f7be](https://github.com/living-atlases/la-docker-compose/commit/8e2f7be8ecc37f86257e1518037a1636853a3160))
+
+#### Fixes
+
+- **ci**: bump ala-install to the branch rebased on upstream, refresh the URL baseline ([902453d](https://github.com/living-atlases/la-docker-compose/commit/902453dfea8c3ac88c74d5d9482d889a5cbac24d))
+
+#### Documentation
+
+- **changelog**: v1.18.0 ([a5ddece](https://github.com/living-atlases/la-docker-compose/commit/a5ddece7040ccba657d699c1003a9449d9ea328f))
+
 <a name="v1.18.0"></a>
 
 ## v1.18.0 - 2026-12-07
