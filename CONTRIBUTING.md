@@ -53,7 +53,7 @@ Feature), not a label.
 ## Ground rules
 
 1. **Every change goes through Ansible.** `/data/docker-compose/` (compose files, `.env`, nginx confs…) is generated. A fix made there by hand is lost on the next `ansiblew` run. Fix the role, task or template in this repo, regenerate, and check that a second run changes nothing. Editing the generated files is fine for finding the root cause, never as the fix.
-2. **`ala-install/` is a submodule shared with VM deployments.** A change there must keep working when the same role is deployed on a VM. Gate container-only behaviour on the deployment type instead of changing the VM path.
+2. **`ala-install/` is a submodule shared with VM deployments.** A change there must keep working when the same role is deployed on a VM. Gate container-only behaviour on the deployment type instead of changing the VM path. Before sending a change upstream, `scripts/upstream-render-diff.py` renders what it touches before and after for every deployment type and says whether anything existing changes; a change is merged upstream without a reviewer only when it exits 0, or exits 2 and each `[READ]` line it prints has been read and found harmless.
 3. **Every fix comes with a check that fails without it.** That can be a molecule test case, a `scripts/test-*.sh` fixture, or a new check in `scripts/validate-config-gen.sh`. A check that stays green on the broken code does not count.
 4. **No site-specific data.** No real hostnames, IPs, credentials or inventories in code, comments, tests or issues. Use `example.org` style names in fixtures.
 
@@ -75,6 +75,7 @@ A new `scripts/test-*.sh` runs in CI by being there: `scripts/run-tests.sh` find
 |---|---|
 | `roles/la-compose/**`, `molecule/**` | `python3 scripts/check-jinja-syntax.py`, `bash scripts/test-compose-includes.sh`, `molecule test -s unit`, `molecule test -s multihub` |
 | Any Ansible YAML | `ansible-lint` (FQCN names are enforced) |
+| `ala-install/**`, to send upstream | `scripts/upstream-render-diff.py --head <your branch>` (exit 0: nothing existing changes; 1: it prints what does; 2: the `[READ]` lines need a person). A role whose templates need real values to render gets them in `scripts/upstream-render-diff.d/<role>.yml` |
 | `Jenkinsfile` | `bash scripts/check-jenkinsfile.sh` and `bash scripts/test-jenkinsfile-inline-shell.sh` (a stage carries at most 5 lines of shell: the rest goes in a `scripts/ci/*.sh` with a `scripts/test-ci-*.sh`) |
 | `scripts/ci/**` | `bash scripts/run-tests.sh 'ci-*'` |
 | A `scripts/foo.sh` with a `scripts/test-foo.sh` next to it | that test |

@@ -1,0 +1,22 @@
+# What the nginx_vhost templates need to render a whole vhost, for
+# scripts/upstream-render-diff.py. Auto-filled placeholders are not enough here: the
+# templates loop over nginx_paths and branch on ssl, CORS and the default vhost.
+vars:
+  appname: collectory
+  hostname: collections.example.org
+  vhost_required: true
+  webserver_extra_servernames: []
+  nginx_conf_dir: /etc/nginx
+  nginx_root: /srv/collections.example.org/www
+  ssl_cert_file: c.pem
+  ssl_key_file: k.pem
+  ssl_certificate_server_dir: /etc/ssl
+  force_https: "{{ ssl }}"
+  nginx_paths:
+    - {path: "/", sort_label: "2_root", is_proxy: true, proxy_pass: "http://127.0.0.1:8080/"}
+    - {path: "/ws", sort_label: "1_ws", is_proxy: true, proxy_pass: "http://127.0.0.1:8080/ws"}
+    - {path: "/static", sort_label: "3_static", alias: "/srv/static"}
+matrix:
+  ssl: [true, false]
+  ala_default_vhost: [true, false]
+  nginx_cors_origin_regexp: [null, "^https://.*example.org$"]

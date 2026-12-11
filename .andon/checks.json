@@ -586,6 +586,14 @@
         "inventories/testing/topologies/**"
       ],
       "run": "bash scripts/test-gate-graph.sh"
+    },
+    {
+      "match": [
+        "scripts/upstream-render-diff.py",
+        "scripts/upstream-render-diff.d/**",
+        "scripts/test-upstream-render-diff.sh"
+      ],
+      "run": "VENV_MOLECULE=.venv-molecule bash scripts/test-upstream-render-diff.sh"
     }
   ],
   "ignore": [
