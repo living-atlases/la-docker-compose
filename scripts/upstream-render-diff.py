@@ -374,7 +374,9 @@ def compare_templates(repo, base, merged, roles, types, cases_dir, workdir, repo
         # "deployment_type is not set" has to stay not set.
         dimensions = {"deployment_type"} | {k for _, v in cases for k in v}
         stubs = set()
-        for _ in range(12):
+        # Ansible names one undefined variable per failed render, so a template that reads
+        # forty settings takes forty rounds. The loop ends when a round finds no new name.
+        for _ in range(150):
             with concurrent.futures.ThreadPoolExecutor(4) as pool:
                 fa = pool.submit(render_role, base_dir, role, templates, cases, stubs, workdir, "base")
                 fb = pool.submit(render_role, new_dir, role, templates, cases, stubs, workdir, "new")
