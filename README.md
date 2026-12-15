@@ -414,6 +414,42 @@ a different machine. See the auto-detect logic in
 `ala-install/.../generate-compose.yml`. To force the layout explicitly, set
 `spatial_hub_skin_layout` in `*-local-extras.ini` / inventory.
 
+### Alert emails (alerts)
+
+Since alerts 5.x the alert emails carry the ALA branding: ALA logo and link, "ALA Alerts" header, the Acknowledgement of Country, the NCRIS/CSIRO logos and the ALA mailing address. Alerts versions with `email.branding` support take all of it from config and their text from i18n, with the ALA values as defaults, so every other portal has to set its own. The ala-install `alerts` role writes these variables to `alerts-config.properties` only when they are set:
+
+| Variable | Config key | What it is |
+|---|---|---|
+| `alerts_email_home_url` | `email.branding.homeUrl` | Link of the logo |
+| `alerts_email_logo_url` | `email.branding.logoUrl` | Logo image URL (empty: the ALA logo) |
+| `alerts_email_banner_url` | `email.branding.bannerUrl` | Header background image; `none` for a plain colour band |
+| `alerts_email_header_color` | `email.branding.headerColor` | Header band colour |
+| `alerts_email_header_accent_color` | `email.branding.headerAccentColor` | Optional line under the header band |
+| `alerts_email_footer_color` | `email.branding.footerColor` | Footer band colour |
+| `alerts_email_acknowledgement` | `email.branding.acknowledgement` | ALA's Acknowledgement of Country (HTML); `''` hides it |
+| `alerts_email_footer_text` | `email.branding.footerText` | Your own footer text (HTML) |
+| `alerts_email_footer_logos` | `email.branding.footerLogos` | `false` hides the NCRIS, CSIRO and GBIF logos |
+| `alerts_email_mailing_address` | `email.branding.mailingAddress` | Mailing address (HTML); `''` hides it |
+| `alerts_email_contact_email` | `email.branding.contactEmail` | Optional contact address in the footer |
+| `alerts_mail_enabled` | `mail.enabled` | `false` stops every alert email; the alerts are still checked, so those changes are never sent |
+
+A portal that is not the ALA sets at least these, in its inventory or in the LA Toolkit's Ansible Extras:
+
+```ini
+[alerts:vars]
+alerts_email_home_url = https://www.example.org
+alerts_email_logo_url = https://www.example.org/images/logo.png
+alerts_email_banner_url = none
+alerts_email_acknowledgement =
+alerts_email_footer_logos = false
+alerts_email_mailing_address =
+alerts_email_footer_text = <p>Example Atlas is run by ...</p>
+```
+
+The header title and the "you opted in to ... alerts" line use `skin.orgNameShort` (`orgNameShort` in the inventory). The rest of the text (summaries, labels, buttons) are `email.*` keys of the `alerts` i18n, and the portal's overlay (`/data/i18n-custom/alerts/messages_<lang>.properties`, see Persistent overrides) changes any of them, for instance `email.header.title=Alertas de {0} · {1}`.
+
+Check a change before the subscribers get it: with `alerts_mail_enabled = false` nothing is sent, and on staging the mailhog service shows what would go out. Look for `Australia`, `ALA `, `ncris`, `csiro` and `ala.org.au` in the rendered emails.
+
 ### Dashboard (legacy stats war, and what replaces it)
 
 `dashboard` runs the **legacy** ALA dashboard: a Grails war (`livingatlases/dashboard`,
