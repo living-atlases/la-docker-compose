@@ -170,7 +170,7 @@
     - name: "Tests: Show MySQL version"
       debug:
         msg: "{{ mysql_version.stdout }}"
-      when: mysql_version is defined and mysql_version.stdout
+      when: (mysql_version.stdout | default("")) | length > 0
 
     - name: "Tests: Check disk space usage"
       shell: df -h {{ docker_compose_dir }} | tail -1

@@ -36,7 +36,7 @@ git rev-parse -q --verify "$base_ref^{commit}" >/dev/null || { echo "[INFO] no $
 cp $(grep -l "_i18n_volumes" "$SVC"/*.j2) "$T/base/"
 git show "$base_ref:$SVC/_i18n_volumes.yml.j2" > "$T/base/_i18n_volumes.yml.j2" || bad "no base for _i18n_volumes.yml.j2"
 "$PY" - "$T/base" "$SVC" <<'PY' && ok "no overlay: the 14 fragments render as before; with one, each mounts only its <app> dirs" || bad "compose fragments"
-import re, sys, jinja2, yaml
+import json, re, sys, jinja2, yaml
 from ansible.plugins.filter.core import FilterModule as Core
 base, new = sys.argv[1], sys.argv[2]
 defaults = yaml.safe_load(open("roles/la-compose/defaults/main.yml"))
@@ -47,6 +47,8 @@ def env(d):
     e = jinja2.Environment(loader=jinja2.FileSystemLoader(d), undefined=Undef,
                            trim_blocks=True, extensions=["jinja2.ext.do", "jinja2.ext.loopcontrols"])
     e.filters.update(Core().filters())
+    # ansible-core 2.19+ to_json refuses an Undefined; the left-out facts render empty.
+    e.filters["to_json"] = lambda a, **k: json.dumps(a, default=str, **k)
     return e
 v = {"data_dir": "/data", "i18n": {"enabled": True, "strategy": "volume", "volume": {"name": "ala-i18n-data"}},
      "i18n_custom_dir": "/data/i18n-custom", "i18n_custom_apps": defaults["i18n_custom_apps"]}

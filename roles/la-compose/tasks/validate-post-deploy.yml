@@ -15,7 +15,7 @@
     - name: Wait for docker-compose to settle
       ansible.builtin.pause:
         seconds: 5
-      when: wait_for_settle | default(true)
+      when: wait_for_settle | default(true) | bool
 
     - name: Verify all docker-compose services are running
       ansible.builtin.command: |
@@ -235,7 +235,7 @@
             - mysql_info is defined
           ignore_errors: true
 
-      when: strict_health_check | default(false)
+      when: strict_health_check | default(false) | bool
       tags:
         - strict
 
@@ -266,7 +266,7 @@
               - Port {{ result.item }}: {{ 'OK' if (result.state | default('')) == 'started' else 'FAILED' }}
               {% endfor %}
 
-      when: check_port_accessibility | default(true)
+      when: check_port_accessibility | default(true) | bool
       tags:
         - ports
 
@@ -287,9 +287,9 @@
             msg: |
               ⚠ WARNING: Potential fatal errors detected in logs.
               Please review with: docker compose logs
-          when: has_fatal_errors | default(false)
+          when: has_fatal_errors | default(false) | bool
 
-      when: check_logs_for_errors | default(true)
+      when: check_logs_for_errors | default(true) | bool
       tags:
         - logs
 

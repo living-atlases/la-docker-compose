@@ -1041,8 +1041,8 @@
       ansible.builtin.assert:
         that:
           - tc14_generate_compose.find(tc14_prune) > 0
-          - tc14_generate_compose.find(tc14_prune) < tc14_generate_compose.find('name: nginx_vhost')
-          - tc14_generate_compose.find(tc14_prune) < tc14_generate_compose.find('include_tasks: generate-hub-instance.yml')
+          - "tc14_generate_compose.find(tc14_prune) < tc14_generate_compose.find('name: nginx_vhost')"
+          - "tc14_generate_compose.find(tc14_prune) < tc14_generate_compose.find('include_tasks: generate-hub-instance.yml')"
         msg: >
           FAIL TC14: prune-orphan-vhosts.yml is missing or runs after a vhost is rendered.
           A vhost outside the inventory list is then pruned and never put back.

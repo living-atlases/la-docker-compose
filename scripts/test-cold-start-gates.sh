@@ -114,9 +114,10 @@ cat > "$T/render.yml" <<'EOF'
   vars:
     i18n: {enabled: false, strategy: none, volume: {source: none}}
     deployment_type: docker
-    hub_instances: "{{ hubs }}"
+    # -e k=v gives strings; ansible-core 2.19+ no longer turns them into lists.
+    hub_instances: "{{ hubs | from_json }}"
     physical_server_groups: []
-    services_enabled: "{{ senabled }}"
+    services_enabled: "{{ senabled | from_json }}"
     spatial_skin_active: false
     docker_mail_development_mode: false
     enable_mysql: false

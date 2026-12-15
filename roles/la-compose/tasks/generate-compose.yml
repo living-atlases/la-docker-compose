@@ -4333,7 +4333,7 @@
 
 - name: Include build-images tasks
   ansible.builtin.include_tasks: build-images.yml
-  when: (build_images | default(true)) or ('branding' in services_enabled)
+  when: (build_images | default(true) | bool) or ('branding' in services_enabled)
   tags:
     - docker-compose
     - build
