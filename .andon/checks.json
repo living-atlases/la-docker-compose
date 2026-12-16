@@ -594,6 +594,20 @@
         "scripts/test-upstream-render-diff.sh"
       ],
       "run": "VENV_MOLECULE=.venv-molecule bash scripts/test-upstream-render-diff.sh"
+    },
+    {
+      "match": [
+        "scripts/ci/run-playbook.sh",
+        "scripts/test-ci-run-playbook.sh"
+      ],
+      "run": "bash scripts/test-ci-run-playbook.sh"
+    },
+    {
+      "match": [
+        "inventories/testing/overlays/*.ini",
+        "scripts/test-inventory-overlays.sh"
+      ],
+      "run": "bash scripts/test-inventory-overlays.sh"
     }
   ],
   "ignore": [

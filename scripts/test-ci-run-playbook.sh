@@ -16,6 +16,8 @@
 #   6. each run's wall time is printed (DEPLOY-TIMING) and recorded in
 #      $WORKSPACE/deploy-timings.txt, failed runs too: the deploy starts the file, the
 #      hot redeploy adds to it (#22);
+#   8. LA_CI_INVENTORY_OVERLAY adds inventories/testing/overlays/<name>.ini as the LAST -i;
+#      an unknown or malformed name fails before ansible runs; empty adds nothing;
 #   7. scripts/ci/deploy-timings.sh turns that file into the build's one-line summary.
 # Offline, ~0 s.
 #
@@ -74,6 +76,21 @@ for ev in '' '{}'; do
     LA_CI_EXTRA_VARS="$ev" bash "$RP" --playbook playbooks/config-gen.yml --auto-deploy false >/dev/null 2>&1
     (( $(grep -c -- '--extra-vars' "$ARGV") == 1 )) || bad "LA_CI_EXTRA_VARS='$ev' still added an --extra-vars"
 done
+
+# 8. the inventory overlay
+LA_CI_INVENTORY_OVERLAY=auth-hub-jwt bash "$RP" --playbook playbooks/site.yml --auto-deploy true >/dev/null 2>&1 \
+    || bad "overlay auth-hub-jwt: run failed"
+last_i="$(grep -n -x -- '-i' "$ARGV" | tail -1 | cut -d: -f1)"
+[[ "$(sed -n "$((last_i + 1))p" "$ARGV")" == "$REPO_DIR/inventories/testing/overlays/auth-hub-jwt.ini" ]] \
+    || bad "the overlay is not the last inventory: $(cat "$ARGV")"
+rm -f "$ARGV"
+for o in no-such-overlay '../lademo' 'A B'; do
+    LA_CI_INVENTORY_OVERLAY="$o" bash "$RP" --playbook playbooks/site.yml --auto-deploy true >/dev/null 2>&1 \
+        && bad "overlay '$o' did not fail"
+    [ -e "$ARGV" ] && { bad "overlay '$o' still ran ansible-playbook"; rm -f "$ARGV"; }
+done
+LA_CI_INVENTORY_OVERLAY= bash "$RP" --playbook playbooks/site.yml --auto-deploy true >/dev/null 2>&1
+grep -q overlays "$ARGV" && bad "an empty overlay still added an inventory"
 
 out="$(bash "$RP" --playbook playbooks/site.yml --auto-deploy true --hot 2>&1)"
 grep -q '^\[redeploy-test\] Re-running playbooks/site.yml over the live stack' <<<"$out" || bad "--hot: redeploy marker missing"

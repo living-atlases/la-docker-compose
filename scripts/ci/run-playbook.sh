@@ -11,6 +11,11 @@
 # (scripts/hub-inventory-args.sh: without them la-compose resolves no hub alias and drops
 # the hub, build #397).
 #
+# Inventory overlay: LA_CI_INVENTORY_OVERLAY=<name> adds
+# inventories/testing/overlays/<name>.ini as the LAST inventory, so its [group:vars] win over
+# the portal's [all:vars] for those services only (the build parameter INVENTORY_OVERLAY;
+# empty, the default, adds nothing). An unknown name is an error, not a silent default run.
+#
 # Extra vars: auto_deploy, plus the JSON object in LA_CI_EXTRA_VARS when set (the skip
 # list and the per-build overrides the Jenkinsfile computes; passed in the environment so
 # no shell quoting stands between Groovy and ansible).
@@ -55,6 +60,16 @@ if [ -n "$hubs" ]; then
     echo "Data hub inventories: $hubs"
     # shellcheck disable=SC2206  # `-i FILE -i FILE`, paths without spaces
     inventory+=($hubs)
+fi
+overlay="${LA_CI_INVENTORY_OVERLAY:-}"
+if [ -n "$overlay" ]; then
+    case "$overlay" in
+        *[!a-z0-9-]*) echo "INVENTORY_OVERLAY '$overlay': only a-z, 0-9 and -" >&2; exit 2 ;;
+    esac
+    overlay_file="$REPO/inventories/testing/overlays/$overlay.ini"
+    [ -f "$overlay_file" ] || { echo "INVENTORY_OVERLAY '$overlay': no $overlay_file" >&2; exit 2; }
+    echo "Inventory overlay: $overlay_file"
+    inventory+=(-i "$overlay_file")
 fi
 extra=(--extra-vars "auto_deploy=$auto_deploy")
 if [ -n "${LA_CI_EXTRA_VARS:-}" ] && [ "${LA_CI_EXTRA_VARS}" != "{}" ]; then

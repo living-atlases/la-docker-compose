@@ -265,6 +265,9 @@ pipeline {
 
         // Hosts the destructive cleanup stages are allowed to touch (disposable CI machines).
         CLEAN_HOSTS_ALLOW_REGEX = 'gbif-es-docker-cluster-.*|la-mh-[0-9]+|docker-[0-9]+|localhost|127\\.0\\.0\\.1'
+        // Per-service inventory overrides (inventories/testing/overlays/<name>.ini), read by
+        // scripts/ci/run-playbook.sh. Empty = none, which is every SCM-triggered build.
+        LA_CI_INVENTORY_OVERLAY = "${params.INVENTORY_OVERLAY ?: ''}"
     }
 
     parameters {
@@ -287,6 +290,11 @@ pipeline {
             name: 'TOPOLOGY',
             choices: ['default', '3host-alt', '2host', '1host', '1host-replicas', 'biocollect-4host'],
             description: 'Deployment topology. default = the la-toolkit-synced layout (current 3-host split, untouched). Any other value applies topologies/<name>.placement.json over the agent\'s .yo-rc (backed up and restored on the next default build), trims TARGET_HOSTS to the variant\'s host count, merges its skip_services and passes its optional extra_vars as --extra-vars (1host-replicas uses them to run namematching-service with 2 replicas). MANUAL BUILDS ONLY — SCM-triggered builds refuse non-default topologies. Remember to point the external front proxy per topologies/README.md (scripts/apply-topology.py proxy-map) before/after.'
+        )
+        string(
+            name: 'INVENTORY_OVERLAY',
+            defaultValue: '',
+            description: 'Optional inventory overlay: the name of an inventories/testing/overlays/<name>.ini, added as the LAST inventory so its [group:vars] change only those services (e.g. auth-apikey-off reproduces the 403 on user assertions, auth-hub-jwt is its fix). Empty = the normal build. MANUAL BUILDS ONLY, like TOPOLOGY.'
         )
         string(
             name: 'GENERATOR_BRANCH',
@@ -406,6 +414,12 @@ pipeline {
                 // No timing or redeploy report of a previous build may be published as this one's.
                 sh 'rm -f deploy-timings.txt redeploy-*.report'
                 script {
+                    if (params.INVENTORY_OVERLAY?.trim()) {
+                        if (currentBuild.getBuildCauses('hudson.triggers.SCMTrigger$SCMTriggerCause')) {
+                            error("SAFETY: INVENTORY_OVERLAY=${params.INVENTORY_OVERLAY} is only allowed on manually triggered builds.")
+                        }
+                        currentBuild.description = "INVENTORY_OVERLAY=${params.INVENTORY_OVERLAY}"
+                    }
                     def topo = params.TOPOLOGY ?: 'default'
                     env.TOPOLOGY_SKIP_SERVICES = ''
                     env.TOPOLOGY_EXTRA_VARS = ''
