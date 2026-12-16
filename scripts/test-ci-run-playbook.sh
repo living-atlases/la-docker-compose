@@ -24,6 +24,9 @@
 # Usage: bash scripts/test-ci-run-playbook.sh
 
 set -uo pipefail
+# The Jenkinsfile exports these for the real run (a manual INVENTORY_OVERLAY build
+# sets LA_CI_INVENTORY_OVERLAY); each check below sets what it tests itself.
+unset LA_CI_INVENTORY_OVERLAY LA_CI_EXTRA_VARS
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 T="$(mktemp -d)"
