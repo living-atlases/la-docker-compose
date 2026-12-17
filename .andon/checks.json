@@ -616,6 +616,15 @@
         "scripts/test-cas-oidc-services.sh"
       ],
       "run": "bash scripts/test-cas-oidc-services.sh"
+    },
+    {
+      "match": [
+        "roles/la-compose/templates/cas-setup/oidc-repair.js.j2",
+        "roles/la-compose/tasks/init-cas-admin.yml",
+        "roles/la-compose/defaults/main.yml",
+        "scripts/test-cas-oidc-repair.sh"
+      ],
+      "run": "bash scripts/test-cas-oidc-repair.sh"
     }
   ],
   "ignore": [

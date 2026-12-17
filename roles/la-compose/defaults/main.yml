@@ -300,6 +300,12 @@ cas_oidc_released_attributes:
   - created
   - lastLogin
 
+# On every deploy, repair in place every OIDC client of the CAS registry, not only the
+# ones registered above: "Openid"/"Email"/"Profile" scopes become lowercase, and an empty
+# allowedAttributes gets cas_oidc_released_attributes. clientId and clientSecret are never
+# touched. See templates/cas-setup/oidc-repair.js.j2.
+cas_oidc_repair_existing_services: true
+
 bie_offline_seed_collection: bie-b
 
 # Airflow (NO-AWS pipelines-airflow overlay): OPT-IN. Set use_airflow=true to deploy

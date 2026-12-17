@@ -1,0 +1,84 @@
+// Repair, in place, EVERY OIDC client of the CAS service registry, not only the ones
+// oidc-services.js registers. Run with:
+//   docker exec -i la_mongodb mongosh ... --file /dev/stdin < oidc-repair.js
+//
+// Why: a client with the standard scopes written "Openid", "Email", "Profile" (OIDC scope
+// names are case sensitive) or with an empty allowedAttributes list issues access tokens
+// with no email, userid or role. Login still works, but every web service that reads the
+// user from the token fails (biocache-service answers 412 to an offline download). The
+// clients oidc-services.js manages are rewritten right before this runs; the others (a
+// data hub's own client, one added by hand, one left by an older registration template)
+// are not, and nothing else ever fixes them.
+//
+// What it changes, and nothing else:
+//   - scopes: "openid", "email" and "profile" written any other way become lowercase; if
+//     the lowercase scope is already there, the capitalised copy is dropped. Every other
+//     scope stays as it is.
+//   - attributeReleasePolicy.allowedAttributes: set to the released-attributes list only
+//     when the policy is ReturnAllowedAttributeReleasePolicy and the list is an empty
+//     array. A list with anything in it, or another policy class, is left alone.
+// It $sets just those fields by _id: clientId, clientSecret and _id are never written.
+// Idempotent: a second run changes nothing. Same rules, output and variable name
+// (cas_oidc_repair_existing_services) as ala-install's oidc-keys-add repair-services.js,
+// which does this for a CAS on a VM.
+//
+// Keep every db call at the top level (mongosh's API returns promises; only the top
+// level awaits them). The helpers below are plain JavaScript.
+
+var OIDC_CLASS = "org.apereo.cas.services.OidcRegisteredService";
+var RETURN_ALLOWED = "org.apereo.cas.services.ReturnAllowedAttributeReleasePolicy";
+var STANDARD_SCOPES = ["openid", "email", "profile"];
+var RELEASED_ATTRIBUTES = {{ cas_oidc_released_attributes | default([]) | to_json }};
+
+function fixedScopes(scopes) {
+  if (!Array.isArray(scopes)) return null;
+  var out = [];
+  var renamed = 0;
+  for (var i = 0; i < scopes.length; i++) {
+    var s = scopes[i];
+    var lower = typeof s === "string" ? s.toLowerCase() : s;
+    if (typeof s === "string" && s !== lower && STANDARD_SCOPES.indexOf(lower) >= 0) {
+      renamed++;
+      if (scopes.indexOf(lower) < 0 && out.indexOf(lower) < 0) out.push(lower);
+    } else {
+      out.push(s);
+    }
+  }
+  return renamed > 0 ? out : null;
+}
+
+function needsAttributes(policy) {
+  return RELEASED_ATTRIBUTES.length > 0 && !!policy && policy._class === RETURN_ALLOWED &&
+    Array.isArray(policy.allowedAttributes) && policy.allowedAttributes.length === 0;
+}
+
+function idOf(doc) {
+  var id = doc._id;
+  return id !== null && typeof id === "object" && typeof id.toNumber === "function" ? id.toNumber() : id;
+}
+
+var clients = db.services.find({ _class: OIDC_CLASS }).toArray();
+var changed = 0;
+for (var i = 0; i < clients.length; i++) {
+  var c = clients[i];
+  var set = {};
+  var what = [];
+  var scopes = fixedScopes(c.scopes);
+  if (scopes !== null) {
+    set["scopes"] = scopes;
+    what.push("scopes " + JSON.stringify(c.scopes) + " -> " + JSON.stringify(scopes));
+  }
+  if (needsAttributes(c.attributeReleasePolicy)) {
+    set["attributeReleasePolicy.allowedAttributes"] = RELEASED_ATTRIBUTES;
+    what.push("allowedAttributes [] -> " + JSON.stringify(RELEASED_ATTRIBUTES));
+  }
+  if (what.length === 0) continue;
+  var res = db.services.updateOne({ _id: c._id }, { $set: set });
+  if (res.matchedCount !== 1) throw new Error("OIDC service _id " + idOf(c) + " vanished while being repaired");
+  changed++;
+  print("OIDC_REPAIR_CHANGED _id=" + idOf(c) + " name=" + JSON.stringify(c.name) +
+        " serviceId=" + JSON.stringify(c.serviceId) + ": " + what.join("; "));
+}
+if (RELEASED_ATTRIBUTES.length === 0) print("OIDC_REPAIR_NOTE cas_oidc_released_attributes is empty: allowedAttributes left alone");
+// Sentinel: the task requires it, so a script that dies half way does not pass.
+print("OIDC_REPAIR_DONE oidc_services=" + clients.length + " changed=" + changed);

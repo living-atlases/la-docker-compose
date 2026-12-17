@@ -259,6 +259,68 @@
         - cas-admin
         - oidc
 
+    # The apply above rewrites only the clients listed in cas_oidc_services. Every other
+    # OIDC client in the registry (a data hub's own, one added by hand, one left by an
+    # older template) keeps whatever it had: "Openid"/"Email"/"Profile" scopes or an empty
+    # allowedAttributes give tokens with no email, userid or role, and the hub's offline
+    # download answers 412. This repairs those two fields in place on all of them, never
+    # clientId or clientSecret, and prints each client it changes. Off with
+    # cas_oidc_repair_existing_services=false.
+    - name: "CAS Admin: Render OIDC clients repair script"
+      ansible.builtin.template:
+        src: cas-setup/oidc-repair.js.j2
+        dest: "{{ docker_compose_data_dir }}/cas-setup/oidc-repair.js"
+        mode: "0600"
+      when: cas_oidc_repair_existing_services | default(true) | bool
+      tags:
+        - cas-admin
+        - oidc
+
+    # --file /dev/stdin, not a bare `<`: stdin alone makes mongosh a REPL that prints an
+    # exception, carries on and exits 0. no_log hides the password on the command line,
+    # so the output is shown by the next task.
+    - name: "CAS Admin: Repair scopes and released attributes of every OIDC client"
+      ansible.builtin.shell: >
+        docker exec -i la_mongodb mongosh --quiet
+        --username "{{ mongodb_root_username }}"
+        --password "{{ mongodb_root_password }}"
+        --authenticationDatabase admin
+        "{{ cas_services_db | default('cas-service-registry') }}"
+        --file /dev/stdin
+        < {{ docker_compose_data_dir }}/cas-setup/oidc-repair.js
+      become: true
+      register: oidc_repair
+      changed_when: "'OIDC_REPAIR_CHANGED' in (oidc_repair.stdout | default(''))"
+      failed_when: false
+      no_log: true
+      when: cas_oidc_repair_existing_services | default(true) | bool
+      tags:
+        - cas-admin
+        - oidc
+
+    - name: "CAS Admin: OIDC clients repaired"
+      ansible.builtin.debug:
+        msg: "{{ oidc_repair.stdout_lines | default([]) | select('match', '^OIDC_REPAIR_') | list }}"
+      when: cas_oidc_repair_existing_services | default(true) | bool
+      tags:
+        - cas-admin
+        - oidc
+
+    - name: "CAS Admin: Verify the OIDC clients repair ran to the end"
+      ansible.builtin.assert:
+        that:
+          - "(oidc_repair.rc | default(1)) == 0"
+          - "'OIDC_REPAIR_DONE' in (oidc_repair.stdout | default(''))"
+        fail_msg: |
+          The OIDC clients repair did not finish (rc={{ oidc_repair.rc | default('?') }}).
+          {{ oidc_repair.stdout | default('<none>') }}
+          {{ oidc_repair.stderr | default('') }}
+        quiet: true
+      when: cas_oidc_repair_existing_services | default(true) | bool
+      tags:
+        - cas-admin
+        - oidc
+
     - name: "CAS Admin: Read back registered OIDC services from Mongo"
       ansible.builtin.shell: >
         docker exec -i la_mongodb mongosh --quiet
