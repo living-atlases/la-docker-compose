@@ -616,6 +616,12 @@
         "scripts/test-cas-oidc-services.sh"
       ],
       "run": "bash scripts/test-cas-oidc-services.sh"
+    },
+    {
+      "match": [
+        "playbooks/library/**"
+      ],
+      "run": "bash scripts/test-pin-facts.sh"
     }
   ],
   "ignore": [
