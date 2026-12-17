@@ -24,7 +24,7 @@ command -v ansible-inventory >/dev/null || { echo "WARNING: no ansible-inventory
 INV=inventories/testing/lademo-inventories/lademo-inventory.ini
 DEF=inventories/testing/ci-defaults.ini
 python3 - "$INV" "$DEF" inventories/testing/overlays/*.ini <<'PY'
-import configparser, json, subprocess, sys
+import configparser, json, os, subprocess, sys
 
 inv, defaults, overlays = sys.argv[1], sys.argv[2], sys.argv[3:]
 fails = []
@@ -33,7 +33,10 @@ def hostvars(*files):
     args = ["ansible-inventory", "--list"]
     for f in files:
         args += ["-i", f]
-    d = json.loads(subprocess.run(args, capture_output=True, text=True, check=True).stdout)
+    # A fact cache (jsonfile in a user's ansible.cfg) puts cached facts in the hostvars, and
+    # another run writing it between two calls looks like a leak: memory cache, no facts.
+    env = dict(os.environ, ANSIBLE_CACHE_PLUGIN="memory")
+    d = json.loads(subprocess.run(args, capture_output=True, text=True, check=True, env=env).stdout)
     return d, d["_meta"]["hostvars"]
 
 def members(listing, group):
