@@ -614,6 +614,7 @@
       "match": [
         "roles/la-compose/templates/cas-setup/oidc-services.js.j2",
         "roles/la-compose/defaults/main.yml",
+        "roles/la-compose/tasks/init-cas-admin.yml",
         "scripts/test-cas-oidc-services.sh"
       ],
       "run": "bash scripts/test-cas-oidc-services.sh"

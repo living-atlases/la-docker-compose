@@ -117,6 +117,10 @@
             client_id: "{{ ala_hub_client_id | default('') }}"
             client_secret: "{{ ala_hub_client_secret | default('') }}"
             url: "{{ (biocache_hub_base_url | default('')) ~ (biocache_hub_context_path | default('')) }}"
+            # The hub saves a user's preferences in userdetails (/property/saveProperty)
+            # with its own token when webservice_jwt=true, and that endpoint requires
+            # users/write: without it the save answers 403.
+            extra_scopes: ["users/write"]
           - name: biocache_service
             client_id: "{{ biocache_service_client_id | default('') }}"
             client_secret: "{{ biocache_service_client_secret | default('') }}"
