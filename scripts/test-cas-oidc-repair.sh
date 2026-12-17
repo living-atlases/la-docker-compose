@@ -22,6 +22,10 @@
 # and, statically, that init-cas-admin.yml runs it with --file, before the read-back,
 # requires its sentinel and is gated by cas_oidc_repair_existing_services (default true).
 #
+# It also runs the read-back of init-cas-admin.yml against the same registry: it must
+# count only the clients this deployment registers (the same filter as
+# oidc-services.js.j2), so the clients it does not manage cannot turn the deploy red.
+#
 # Usage: test-cas-oidc-repair.sh [TEMPLATE] [TASKS_FILE]
 #   (pass a broken copy of either to see it go red)
 #
@@ -167,6 +171,58 @@ rc1=0; msh --file /dev/stdin < "$WORK/oidc-repair.js" > "$WORK/run1.out" 2>&1 ||
 dump > "$WORK/after1.json"
 rc2=0; msh --file /dev/stdin < "$WORK/oidc-repair.js" > "$WORK/run2.out" 2>&1 || rc2=$?
 dump > "$WORK/after2.json"
+
+# --- the read-back counts only the managed clients --------------------------------
+"$PYTHON" - "$TASKS" "$REPO_ROOT/roles/la-compose/templates/cas-setup/oidc-services.js.j2" "$DEFAULTS" "$WORK" <<'PYTHON'
+import json
+import re
+import sys
+
+import jinja2
+import yaml
+
+tasks_file, services_template, defaults_file, work = sys.argv[1:5]
+env = jinja2.Environment(trim_blocks=True, lstrip_blocks=True, undefined=jinja2.StrictUndefined)
+env.filters["to_json"] = json.dumps
+env.tests["match"] = lambda value, pattern: re.match(pattern, value) is not None
+
+# Two clients of the fixture registry are deployed here. Two more are in the list but
+# not deployed (no url, no client_id), so the template skips them, while their old
+# clients are still in the registry: a read-back that filters differently counts them.
+services = [
+    {"name": "already-good", "client_id": "a" * 36, "client_secret": "1" * 36, "url": "https://a.example.org"},
+    {"name": "biocollect-extra", "client_id": "b" * 36, "client_secret": "2" * 36, "url": "https://b.example.org"},
+    {"name": "deny-all", "client_id": "c" * 36, "client_secret": "3" * 36, "url": ""},
+    {"name": "hub-capitalised", "client_id": "", "client_secret": "", "url": "https://hub.example.org"},
+]
+
+def walk(items):
+    for t in items or []:
+        yield t
+        yield from walk(t.get("block"))
+
+task = next(t for t in walk(yaml.safe_load(open(tasks_file))) if "Read back registered OIDC" in t.get("name", ""))
+context = {"cas_oidc_services": services}
+for name, expr in (task.get("vars") or {}).items():
+    inner = re.fullmatch(r"\{\{(.*)\}\}", expr.strip(), re.S)
+    context[name] = env.compile_expression(inner.group(1))(**context) if inner else expr
+script = re.search(r"--eval '([^']*)'", task["ansible.builtin.shell"]).group(1)
+open(f"{work}/readback.js", "w").write(env.from_string(script).render(**context))
+
+defaults = yaml.safe_load(open(defaults_file))
+rendered = env.from_string(open(services_template).read()).render(
+    cas_oidc_services=services, cas_oidc_released_attributes=defaults["cas_oidc_released_attributes"])
+open(f"{work}/expected", "w").write(re.search(r"OIDC_EXPECTED=(\d+)", rendered).group(1))
+PYTHON
+msh --eval "$(cat "$WORK/readback.js")" > "$WORK/readback.out" 2>&1 || true
+expected="$(cat "$WORK/expected")"
+grep -q "^OIDC_DB_COUNT=${expected}\$" "$WORK/readback.out" \
+    && pass "read-back counts the ${expected} managed clients, as oidc-services.js renders them" \
+    || { fail "read-back counts the ${expected} managed clients (got: $(grep OIDC_DB_COUNT "$WORK/readback.out"))"; cat "$WORK/readback.out"; }
+[ "$expected" = 2 ] && pass "oidc-services.js renders the 2 deployed clients of the fixture" || fail "oidc-services.js renders 2 clients (got $expected)"
+grep -q '^OIDC_DB_TOTAL=7$' "$WORK/readback.out" && pass "read-back still reports all 7 OIDC clients" || fail "read-back reports all 7 OIDC clients"
+grep -q 'db-has: hub-capitalised (not managed here)' "$WORK/readback.out" \
+    && pass "read-back lists an unmanaged client as such" || fail "read-back lists an unmanaged client as such"
 
 "$PYTHON" - "$WORK" "$DEFAULTS" "$rc1" "$rc2" <<'PYTHON' || failures=$((failures + 1))
 import copy

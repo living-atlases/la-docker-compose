@@ -321,6 +321,9 @@
         - cas-admin
         - oidc
 
+    # Counts only the clients this deployment registers (same filter as the template):
+    # a registry may also hold a data hub's own client or one added by hand, and those
+    # must not turn the check red. All of them are still listed, for the log.
     - name: "CAS Admin: Read back registered OIDC services from Mongo"
       ansible.builtin.shell: >
         docker exec -i la_mongodb mongosh --quiet
@@ -328,7 +331,9 @@
         --password "{{ mongodb_root_password }}"
         --authenticationDatabase admin
         "{{ cas_services_db | default('cas-service-registry') }}"
-        --eval 'print("OIDC_DB_COUNT=" + db.services.countDocuments({_class:"org.apereo.cas.services.OidcRegisteredService"})); db.services.find({_class:"org.apereo.cas.services.OidcRegisteredService"},{name:1,_id:0}).forEach(function(s){print("  db-has: " + s.name)});'
+        --eval 'var managed = {{ oidc_managed_names | to_json }}; print("OIDC_DB_COUNT=" + db.services.countDocuments({_class:"org.apereo.cas.services.OidcRegisteredService", name:{$in:managed}})); print("OIDC_DB_TOTAL=" + db.services.countDocuments({_class:"org.apereo.cas.services.OidcRegisteredService"})); db.services.find({_class:"org.apereo.cas.services.OidcRegisteredService"},{name:1,_id:0}).forEach(function(s){print("  db-has: " + s.name + (managed.indexOf(s.name) < 0 ? " (not managed here)" : ""))});'
+      vars:
+        oidc_managed_names: "{{ cas_oidc_services | selectattr('client_id', 'ne', '') | selectattr('url', 'match', '^.{4,}') | map(attribute='name') | list }}"
       become: true
       register: oidc_registry
       changed_when: false
@@ -352,7 +357,7 @@
           - "oidc_expected | int >= 0"
           - "oidc_db_count | int == oidc_expected | int"
         fail_msg: |
-          OIDC registry mismatch: rendered/intended={{ oidc_expected }} but registered in Mongo={{ oidc_db_count }}.
+          OIDC registry mismatch: rendered/intended={{ oidc_expected }} but registered in Mongo={{ oidc_db_count }} (counting only the clients this deployment manages).
           Apply output:
           {{ oidc_apply.stdout | default('<none>') }}
           {{ oidc_apply.stderr | default('') }}
