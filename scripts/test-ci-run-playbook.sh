@@ -16,8 +16,10 @@
 #   6. each run's wall time is printed (DEPLOY-TIMING) and recorded in
 #      $WORKSPACE/deploy-timings.txt, failed runs too: the deploy starts the file, the
 #      hot redeploy adds to it (#22);
-#   8. LA_CI_INVENTORY_OVERLAY adds inventories/testing/overlays/<name>.ini as the LAST -i;
-#      an unknown or malformed name fails before ansible runs; empty adds nothing;
+#   8. inventories/testing/ci-defaults.ini always follows the portal's and the hubs';
+#      LA_CI_INVENTORY_OVERLAY adds inventories/testing/overlays/<name>.ini as the LAST -i,
+#      after the CI defaults; an unknown or malformed name fails before ansible runs; empty
+#      adds nothing;
 #   7. scripts/ci/deploy-timings.sh turns that file into the build's one-line summary.
 # Offline, ~0 s.
 #
@@ -59,6 +61,8 @@ $I/lademo-inventory.ini
 $I/lademo-local-passwords.ini
 -i
 $P/hub1-inventories/hub1-inventory.ini
+-i
+$REPO_DIR/inventories/testing/ci-defaults.ini
 --limit
 docker_compose
 --extra-vars
@@ -81,11 +85,12 @@ for ev in '' '{}'; do
 done
 
 # 8. the inventory overlay
-LA_CI_INVENTORY_OVERLAY=auth-hub-jwt bash "$RP" --playbook playbooks/site.yml --auto-deploy true >/dev/null 2>&1 \
-    || bad "overlay auth-hub-jwt: run failed"
-last_i="$(grep -n -x -- '-i' "$ARGV" | tail -1 | cut -d: -f1)"
-[[ "$(sed -n "$((last_i + 1))p" "$ARGV")" == "$REPO_DIR/inventories/testing/overlays/auth-hub-jwt.ini" ]] \
-    || bad "the overlay is not the last inventory: $(cat "$ARGV")"
+LA_CI_INVENTORY_OVERLAY=auth-apikey-off bash "$RP" --playbook playbooks/site.yml --auto-deploy true >/dev/null 2>&1 \
+    || bad "overlay auth-apikey-off: run failed"
+invs="$(grep -A1 -x -- '-i' "$ARGV" | grep -v -x -- '-i' | grep -v -x -- '--')"
+[[ "$(tail -2 <<<"$invs")" == "$REPO_DIR/inventories/testing/ci-defaults.ini
+$REPO_DIR/inventories/testing/overlays/auth-apikey-off.ini" ]] \
+    || bad "the overlay is not the last inventory, right after the CI defaults: $(cat "$ARGV")"
 rm -f "$ARGV"
 for o in no-such-overlay '../lademo' 'A B'; do
     LA_CI_INVENTORY_OVERLAY="$o" bash "$RP" --playbook playbooks/site.yml --auto-deploy true >/dev/null 2>&1 \
@@ -94,6 +99,7 @@ for o in no-such-overlay '../lademo' 'A B'; do
 done
 LA_CI_INVENTORY_OVERLAY= bash "$RP" --playbook playbooks/site.yml --auto-deploy true >/dev/null 2>&1
 grep -q overlays "$ARGV" && bad "an empty overlay still added an inventory"
+grep -qx "$REPO_DIR/inventories/testing/ci-defaults.ini" "$ARGV" || bad "an empty overlay dropped the CI defaults"
 
 out="$(bash "$RP" --playbook playbooks/site.yml --auto-deploy true --hot 2>&1)"
 grep -q '^\[redeploy-test\] Re-running playbooks/site.yml over the live stack' <<<"$out" || bad "--hot: redeploy marker missing"

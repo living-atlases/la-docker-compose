@@ -266,7 +266,8 @@ pipeline {
         // Hosts the destructive cleanup stages are allowed to touch (disposable CI machines).
         CLEAN_HOSTS_ALLOW_REGEX = 'gbif-es-docker-cluster-.*|la-mh-[0-9]+|docker-[0-9]+|localhost|127\\.0\\.0\\.1'
         // Per-service inventory overrides (inventories/testing/overlays/<name>.ini), read by
-        // scripts/ci/run-playbook.sh. Empty = none, which is every SCM-triggered build.
+        // scripts/ci/run-playbook.sh after inventories/testing/ci-defaults.ini. Empty = none,
+        // which is every SCM-triggered build.
         LA_CI_INVENTORY_OVERLAY = "${params.INVENTORY_OVERLAY ?: ''}"
     }
 
@@ -294,7 +295,7 @@ pipeline {
         string(
             name: 'INVENTORY_OVERLAY',
             defaultValue: '',
-            description: 'Optional inventory overlay: the name of an inventories/testing/overlays/<name>.ini, added as the LAST inventory so its [group:vars] change only those services (e.g. auth-apikey-off reproduces the 403 on user assertions, auth-hub-jwt is its fix). Empty = the normal build. MANUAL BUILDS ONLY, like TOPOLOGY.'
+            description: 'Optional inventory overlay: the name of an inventories/testing/overlays/<name>.ini, added as the LAST inventory so its [group:vars] change only those services (over inventories/testing/ci-defaults.ini, which every build loads; e.g. auth-apikey-off reproduces the 403 on user assertions, auth-apikey-on the 412 on the hub download that a new portal gets today). Empty = the normal build. MANUAL BUILDS ONLY, like TOPOLOGY.'
         )
         string(
             name: 'GENERATOR_BRANCH',

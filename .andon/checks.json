@@ -605,6 +605,7 @@
     {
       "match": [
         "inventories/testing/overlays/*.ini",
+        "inventories/testing/ci-defaults.ini",
         "scripts/test-inventory-overlays.sh"
       ],
       "run": "bash scripts/test-inventory-overlays.sh"

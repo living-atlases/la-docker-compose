@@ -11,10 +11,15 @@
 # (scripts/hub-inventory-args.sh: without them la-compose resolves no hub alias and drops
 # the hub, build #397).
 #
+# CI defaults: inventories/testing/ci-defaults.ini always comes after those, so its
+# [group:vars] win over the replayed portal's [all:vars] for those services only (the hub
+# and biocache-service auth the CI tests by default; see the file).
+#
 # Inventory overlay: LA_CI_INVENTORY_OVERLAY=<name> adds
 # inventories/testing/overlays/<name>.ini as the LAST inventory, so its [group:vars] win over
-# the portal's [all:vars] for those services only (the build parameter INVENTORY_OVERLAY;
-# empty, the default, adds nothing). An unknown name is an error, not a silent default run.
+# the portal's [all:vars] and the CI defaults for those services only (the build parameter
+# INVENTORY_OVERLAY; empty, the default, adds nothing). An unknown name is an error, not a
+# silent default run.
 #
 # Extra vars: auto_deploy, plus the JSON object in LA_CI_EXTRA_VARS when set (the skip
 # list and the per-build overrides the Jenkinsfile computes; passed in the environment so
@@ -61,6 +66,7 @@ if [ -n "$hubs" ]; then
     # shellcheck disable=SC2206  # `-i FILE -i FILE`, paths without spaces
     inventory+=($hubs)
 fi
+inventory+=(-i "$REPO/inventories/testing/ci-defaults.ini")
 overlay="${LA_CI_INVENTORY_OVERLAY:-}"
 if [ -n "$overlay" ]; then
     case "$overlay" in
