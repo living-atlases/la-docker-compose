@@ -20,8 +20,19 @@ cd "$(dirname "$0")/.."
 repo=$PWD
 ANSIBLE_PLAYBOOK=${ANSIBLE_PLAYBOOK:-$(command -v ansible-playbook || echo .venv-molecule/bin/ansible-playbook)}
 
-ala_default=$(sed -n 's/^geoserver_version: *"\{0,1\}\([^"]*\)"\{0,1\} *$/\1/p' ala-install/ansible/roles/geoserver/defaults/main.yml)
-[ -n "$ala_default" ] || { echo "[FAIL] no geoserver_version in ala-install geoserver defaults" >&2; exit 1; }
+# ala-install's Tomcat 9 line: its geoserver_version is either a version or an expression on
+# the host's Tomcat ("{{ '3.0.2' if ... >= 10 else '2.28.6' }}"), whose else is that line.
+ala_default=$(python3 -c 'import re, yaml
+v = str(yaml.safe_load(open("ala-install/ansible/roles/geoserver/defaults/main.yml"))["geoserver_version"])
+m = re.fullmatch(r"[0-9.]+", v) or re.search(r"else\s+.([0-9.]+).\s*}}", v)
+print(m.group(1) if m and m.groups() else (m.group(0) if m else ""))')
+[ -n "$ala_default" ] || { echo "[FAIL] no Tomcat 9 geoserver_version in ala-install geoserver defaults" >&2; exit 1; }
+compose_default=$(sed -n 's/^geoserver_container_release: *"\{0,1\}\([^"]*\)"\{0,1\} *$/\1/p' roles/la-compose/defaults/main.yml)
+if [ "$compose_default" = "$ala_default" ]; then
+  echo "[PASS] geoserver_container_release ($compose_default) is ala-install's Tomcat 9 line"
+else
+  echo "[FAIL] geoserver_container_release is '$compose_default', ala-install's Tomcat 9 line is $ala_default: follow it (a data dir cannot be downgraded, so only upward)" >&2; exit 1
+fi
 
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/roles/gs/tasks"

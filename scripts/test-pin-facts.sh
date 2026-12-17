@@ -60,3 +60,25 @@ EOF
 grep -q 'ANSIBLE_LIBRARY="$REPO_ROOT/playbooks/library' "$R" || fail "$R does not put playbooks/library on ANSIBLE_LIBRARY"
 grep -q 'ANSIBLE_CACHE_PLUGIN=memory' "$R" || fail "$R would leave the pinned facts in a persistent fact cache"
 pass "the offline render pins the same OS through pin_facts and -e, in a memory fact cache"
+
+# The bundle render (playbooks/bundle-render.yml) gives ala-install the real host's facts, not
+# the render container's: its pre_tasks, run here, feed ala-install's nginx_worker_processes.
+python3 - "$T" <<'PY' || fail "could not build the bundle-render pre_tasks play"
+import os, sys, yaml
+t = sys.argv[1]
+pre = yaml.safe_load(open("playbooks/bundle-render.yml"))[0]["pre_tasks"]
+play = [{"hosts": "localhost", "connection": "local", "gather_facts": True,
+         "vars": {"render_host_facts": {"default_ipv4": {"address": "10.9.9.7"}, "memtotal_mb": 1234,
+                                        "processor_vcpus": 7, "processor_count": 7}},
+         "pre_tasks": pre,
+         "tasks": [{"ansible.builtin.include_vars": {"file": os.path.abspath("ala-install/ansible/roles/nginx/defaults/main.yml"),
+                                                     "name": "ala_nginx"}},
+                   {"ansible.builtin.copy": {"dest": t + "/bundle",
+                    "content": "{{ ala_nginx.nginx_worker_processes }} {{ ansible_facts['memtotal_mb'] }}"
+                               " {{ ansible_facts['default_ipv4']['address'] }}"}}]}]
+yaml.safe_dump(play, open(t + "/bundle.yml", "w"))
+PY
+"$ANSIBLE_PLAYBOOK" -i localhost, "$T/bundle.yml" >"$T/log" 2>&1 || { cat "$T/log" >&2; fail "the bundle-render pre_tasks did not run"; }
+[ "$(cat "$T/bundle")" = "7 1234 10.9.9.7" ] ||
+  fail "bundle render: ala-install sees the container's facts, not the host's: $(cat "$T/bundle")"
+pass "the bundle render hands ala-install the real host's facts (nginx_worker_processes, memory, IP)"
