@@ -1033,7 +1033,13 @@ geoserver_stable_extensions: "{{ ((geoserver_extension_urls | default(la_compose
 # ADDITIONAL_LIBS_DIR (INSTALL_EXTENSIONS=false): no SourceForge download on every container
 # start, and no start that comes up silently without them.
 geoserver_extensions_base_url: "https://downloads.sourceforge.net/project/geoserver/GeoServer"
-geoserver_default_release: "{{ geoserver_version | default(la_compose_geoserver_role_defaults.geoserver_version) }}"
+# ala-install's own default is an expression on the host's Tomcat (GeoServer 3 for Tomcat 10,
+# 2.x for Tomcat 9), read here as data, so it cannot be used as a version. An image brings its
+# own servlet container, and moving a data dir from 2.x to 3.x cannot be undone, so a container
+# deployment keeps ala-install's Tomcat 9 line unless geoserver_version says otherwise.
+# scripts/test-geoserver-image-tag.sh fails when that line moves in ala-install and this does not.
+geoserver_container_release: "2.28.6"
+geoserver_default_release: "{{ geoserver_version | default(geoserver_container_release) }}"
 geoserver_requested_release: "{{ geoserver_image_tag | regex_replace('-.*$', '') }}"
 geoserver_legacy_tag_replaced: "{{ (geoserver_image_tag is search('-brotli$')) and (geoserver_requested_release not in geoserver_derived_versions) and (geoserver_default_release is version(geoserver_requested_release, '>')) }}"
 geoserver_release: "{{ geoserver_default_release if (geoserver_legacy_tag_replaced | bool) else geoserver_requested_release }}"

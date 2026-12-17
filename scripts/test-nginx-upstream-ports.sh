@@ -64,11 +64,13 @@ for t in found:
         module.pop("group")
 defaults = yaml.safe_load(open("roles/la-compose/defaults/main.yml"))
 play = [{"hosts": "all", "connection": "local", "gather_facts": False,
-         "vars": {"services_enabled": ["nginx"], "nginx_other_log_formats": [], "ansible_processor_count": 2,
+         "vars": {"services_enabled": ["nginx"], "nginx_other_log_formats": [],
                   **yaml.safe_load(open(f"{ala}/ansible/roles/nginx/vars/debian.yml")),
                   **{k: v for k, v in defaults.items() if "nginx_" in k},
                   "ansible_python_interpreter": sys.executable},
-         "tasks": found}]
+         # ala-install reads ansible_facts['processor_count'] (nginx_worker_processes), which a
+         # play var does not set: pin_facts (playbooks/library) does.
+         "tasks": [{"pin_facts": {"facts": {"processor_count": 2}}}] + found}]
 yaml.safe_dump(play, open(f"{tmp}/play.yml", "w"))
 
 def rendered(extra):
@@ -77,7 +79,9 @@ def rendered(extra):
     inventory = f"{tmp}/inventory"
     open(inventory, "w").write(f"localhost {extra}\n")
     out = subprocess.run([os.path.join(os.path.dirname(sys.executable), "ansible-playbook"),
-                          "-i", inventory, f"{tmp}/play.yml"], capture_output=True, text=True)
+                          "-i", inventory, f"{tmp}/play.yml"], capture_output=True, text=True,
+                         env={**os.environ, "ANSIBLE_LIBRARY": os.path.abspath("playbooks/library"),
+                              "ANSIBLE_CACHE_PLUGIN": "memory"})
     if out.returncode:
         fail(f"render failed: {out.stdout[-900:]}")
     return re.search(r"keepalive_requests (\S+);", open(f"{tmp}/nginx.conf").read())[1]

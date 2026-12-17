@@ -34,6 +34,16 @@
         ansible_memtotal_mb: "{{ render_host_facts.memtotal_mb | int }}"
         ansible_processor_vcpus: "{{ render_host_facts.processor_vcpus | int }}"
         ansible_processor_count: "{{ render_host_facts.processor_count | int }}"
+
+    # ala-install reads them as ansible_facts['...'] (nginx_worker_processes, for one), which
+    # set_fact does not reach; pin_facts (playbooks/library) does.
+    - name: "Render: the real host's facts in ansible_facts too"
+      pin_facts:
+        facts:
+          default_ipv4: "{{ render_host_facts.default_ipv4 }}"
+          memtotal_mb: "{{ render_host_facts.memtotal_mb | int }}"
+          processor_vcpus: "{{ render_host_facts.processor_vcpus | int }}"
+          processor_count: "{{ render_host_facts.processor_count | int }}"
   tasks:
     - name: Generate docker-compose deployment files
       import_role:
