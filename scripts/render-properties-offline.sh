@@ -212,7 +212,8 @@ for row in "${SERVICES[@]}"; do
   # Those branches only match the Ubuntu releases ala-install supports, so on any other
   # controller (Debian 13 here) NO branch runs and the facts they set -- `mysql`, `tomcat`,
   # `java` -- stay undefined, which fails the render with a message that looks like a template
-  # bug. The OS facts are therefore pinned below, identically for every inventory rendered, so
+  # bug. The OS facts are therefore pinned below (pin_facts for ansible_facts, -e for the
+  # top-level names older roles read), identically for every inventory rendered, so
   # the choice cannot become a difference between two sides being compared. It does mean any
   # value derived from the OS reflects the pin rather than the target host; those are package
   # and path names, not endpoints, and the comparison is about endpoints.
@@ -226,6 +227,15 @@ for row in "${SERVICES[@]}"; do
 $( [[ -f "$ROLES/$role/vars/main.yml" ]] && echo "    - \"$ROLES/$role/vars/main.yml\"" )
     - "/dev/null"
   tasks:
+    # The same OS pin as the -e flags below, for roles that read ansible_facts['...']:
+    # an extra var only sets the top-level name, and the controller's real facts would win.
+    - pin_facts:
+        facts:
+          os_family: Debian
+          distribution: Ubuntu
+          distribution_version: "22.04"
+          distribution_major_version: "22"
+          architecture: x86_64
     # Role DEFAULTS are the lowest-precedence source in Ansible: the inventory overrides them.
     # Loading them through vars_files inverts that -- play vars_files outrank inventory group
     # vars -- so the default wins and the render is quietly wrong. That is not hypothetical:
@@ -280,7 +290,11 @@ YAML
     for kv in "${kvs[@]}"; do EXTRA+=(-e "$kv"); done
   fi
 
-  if ansible-playbook "${INV_ARGS[@]}" "${EXTRA[@]}" "$PLAY" \
+  # The pinned facts must not outlive this render: with a persistent fact cache (jsonfile,
+  # gathering=smart) a later deploy to the same host would read Ubuntu 22.04 from it.
+  if ANSIBLE_LIBRARY="$REPO_ROOT/playbooks/library${ANSIBLE_LIBRARY:+:$ANSIBLE_LIBRARY}" \
+     ANSIBLE_CACHE_PLUGIN=memory \
+     ansible-playbook "${INV_ARGS[@]}" "${EXTRA[@]}" "$PLAY" \
        > "$OUTPUT/$svc.render.log" 2>&1; then
     echo "OK   $svc -> $dest"
     echo "rendered" > "$OUTPUT/$svc.status"
